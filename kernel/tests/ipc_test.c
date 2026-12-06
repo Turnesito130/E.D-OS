@@ -4,13 +4,13 @@
 #include "context.h"
 
 static edos_scheduler_t ipc_scheduler;
-static edos_ipc_endpoint_t ipc_endpoint;
+static edos_ipc_endpoint_t ipc_endpoint;\nstatic edos_ipc_endpoint_t dead_endpoint, missing_endpoint;\nstatic ed_u64 dead_id;
 static edos_cpu_context_t ipc_main_context;
 static ed_u64 receiver_id, sender_id;
 static unsigned char receiver_stack[4096] __attribute__((aligned(16)));
 static unsigned char sender_stack[4096] __attribute__((aligned(16)));
 static volatile int ipc_stage;
-static void ipc_return_trap(void) { for (;;) {} }
+static void ipc_return_trap(void) { for (;;) {} }\nstatic void ipc_dead_task(void) {}
 
 static void ipc_receiver_task(void) {
     edos_ipc_message_t message;
@@ -24,6 +24,10 @@ static void ipc_receiver_task(void) {
 }
 static void ipc_sender_task(void) {
     assert(ipc_stage == 1);
+    assert(!edos_ipc_send_to(&dead_endpoint, &ipc_scheduler, sender_id, 9, "bad", 3));
+    assert(dead_endpoint.queue.count == 0);
+    assert(!edos_ipc_send_to(&missing_endpoint, &ipc_scheduler, sender_id, 9, "bad", 3));
+    assert(missing_endpoint.queue.count == 0);
     assert(edos_ipc_send_to(&ipc_endpoint, &ipc_scheduler, sender_id, 9, "hello", 5));
     assert(ipc_scheduler.tasks[0].state == EDOS_TASK_READY);
     ipc_stage = 3;
@@ -56,6 +60,10 @@ int main(void) {
     sender_id = edos_task_create(&ipc_scheduler, ipc_sender_task, sender_stack);
     assert(receiver_id && sender_id);
     assert(edos_ipc_endpoint_init(&ipc_endpoint, receiver_id));
+    dead_id = edos_task_create(&ipc_scheduler, ipc_dead_task, 0);
+    assert(dead_id && edos_task_set_state(&ipc_scheduler, dead_id, EDOS_TASK_EXITED));
+    assert(edos_ipc_endpoint_init(&dead_endpoint, dead_id));
+    assert(edos_ipc_endpoint_init(&missing_endpoint, 999999));
     assert(!edos_ipc_endpoint_init(&ipc_endpoint, 0));
     assert(edos_task_prepare_context(&ipc_scheduler, receiver_id, receiver_stack, sizeof(receiver_stack), ipc_return_trap));
     assert(edos_task_prepare_context(&ipc_scheduler, sender_id, sender_stack, sizeof(sender_stack), ipc_return_trap));
