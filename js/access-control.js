@@ -18,11 +18,16 @@
   function readState() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (saved && typeof saved.salt === 'string' &&
-          typeof saved.verifier === 'string' &&
-          Number.isInteger(saved.failures) &&
-          Number.isFinite(saved.lockedUntil)) {
-        state = { ...state, ...saved };
+      if (saved && typeof saved.salt === 'string' && /^[a-f0-9]{32}$/i.test(saved.salt) &&
+          typeof saved.verifier === 'string' && /^[a-f0-9]{64}$/i.test(saved.verifier) &&
+          Number.isSafeInteger(saved.failures) && saved.failures >= 0 &&
+          Number.isFinite(saved.lockedUntil) && saved.lockedUntil >= 0) {
+        state = {
+          salt: saved.salt.toLowerCase(),
+          verifier: saved.verifier.toLowerCase(),
+          failures: Math.min(saved.failures, 20),
+          lockedUntil: saved.lockedUntil
+        };
       }
     } catch (_) {}
   }
@@ -107,9 +112,11 @@
         unlock();
         return;
       }
-      state.failures += 1;
-      const delay = state.failures === 1 ? 5 : 10;
-      state.lockedUntil = Date.now() + delay * 60 * 1000;
+      state.failures = Math.min(20, state.failures + 1);
+      // Backoff grows exponentially: 5, 10, 20… minutes, capped at 24 hours.
+      // This only deters casual guessing in this browser; local storage is user-editable.
+      const delayMs = Math.min(24 * 60 * 60 * 1000, 5 * 60 * 1000 * (2 ** (state.failures - 1)));
+      state.lockedUntil = Date.now() + delayMs;
       save();
       input.value = '';
       render();
