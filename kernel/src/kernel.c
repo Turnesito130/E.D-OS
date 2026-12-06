@@ -94,7 +94,7 @@ u64 kernel_syscall_entry(u64 number,u64 arg0,u64 arg1){
     return edos_syscall_dispatch(number,arg0,arg1,&ring3_syscall_context);
 }
 /* End-to-end ring-3 transition and int 0x80 syscall smoke test. */
-static int ring3_user_mode_test(edos_paging_space_t *space){
+static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     void *code_page=pmm_alloc_page();
     void *data_page=pmm_alloc_page();
     void *stack_page=pmm_alloc_page();
@@ -119,12 +119,17 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
     u64 code_pa=(u64)(unsigned long long)code_page-memory_hhdm_offset();
     u64 data_pa=(u64)(unsigned long long)data_page-memory_hhdm_offset();
     u64 stack_pa=(u64)(unsigned long long)stack_page-memory_hhdm_offset();
-    int code_mapped=edos_paging_map_4k(space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
-    int data_mapped=code_mapped&&edos_paging_map_4k(space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
-    int stack_mapped=data_mapped&&edos_paging_map_4k(space,RING3_STACK_VA,stack_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
+    edos_paging_space_t process_space;
+    if(!edos_paging_clone_kernel(&process_space,kernel_space)){
+        (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
+        serial("RING3_ADDRESS_SPACE_ERROR\\n");return 0;
+    }
+    int code_mapped=edos_paging_map_4k(&process_space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
+    int data_mapped=code_mapped&&edos_paging_map_4k(&process_space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
+    int stack_mapped=data_mapped&&edos_paging_map_4k(&process_space,RING3_STACK_VA,stack_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
     if(!stack_mapped){
-        if(data_mapped){u64 ignored;(void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");}
-        if(code_mapped){u64 ignored;(void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");}
+        if(data_mapped){u64 ignored;(void)edos_paging_unmap_4k(&process_space,RING3_DATA_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");}
+        if(code_mapped){u64 ignored;(void)edos_paging_unmap_4k(&process_space,RING3_CODE_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");}
         (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
         serial("RING3_MAP_ERROR\n");return 0;
     }
@@ -142,17 +147,23 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
     if(!edos_tss_set_rsp0(ring3_kernel_stack+sizeof(ring3_kernel_stack))||
        !edos_context_init(&ring3_user_context,ring3_enter_stack,sizeof(ring3_enter_stack),ring3_enter_task,ring3_return_trap)){
         (void)edos_tss_set_rsp0(kernel_stack_top);
-        u64 ignored;(void)edos_paging_unmap_4k(space,RING3_STACK_VA,&ignored);
-        (void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);
-        (void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);
+        u64 ignored;(void)edos_paging_unmap_4k(&process_space,RING3_STACK_VA,&ignored);
+        (void)edos_paging_unmap_4k(&process_space,RING3_DATA_VA,&ignored);
+        (void)edos_paging_unmap_4k(&process_space,RING3_CODE_VA,&ignored);
         __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
         __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
         __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
         (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
         serial("RING3_CONTEXT_ERROR\n");return 0;
     }
+    u64 kernel_cr3=0;
+    __asm__ volatile("mov %%cr3, %0":"=r"(kernel_cr3));
+    __asm__ volatile("mov %0, %%cr3"::"r"(process_space.root_physical):"memory");
+    serial("RING3_SEPARATE_CR3_ENTER\\n");
     edos_context_switch(&ring3_kernel_context,&ring3_user_context);
     __asm__ volatile("cli" ::: "memory");
+    __asm__ volatile("mov %0, %%cr3"::"r"(kernel_cr3):"memory");
+    serial("RING3_KERNEL_CR3_RESTORED\\n");
     unsigned short kernel_data=0x10U;
     __asm__ volatile("mov %0, %%ds; mov %0, %%es; mov %0, %%ss"::"r"(kernel_data):"memory");
     (void)edos_tss_set_rsp0(kernel_stack_top);
@@ -161,9 +172,9 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
         serial("RING3_SYSCALL_ERROR\n");return 0;
     }
     u64 ignored;
-    (void)edos_paging_unmap_4k(space,RING3_STACK_VA,&ignored);
-    (void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);
-    (void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);
+    (void)edos_paging_unmap_4k(&process_space,RING3_STACK_VA,&ignored);
+    (void)edos_paging_unmap_4k(&process_space,RING3_DATA_VA,&ignored);
+    (void)edos_paging_unmap_4k(&process_space,RING3_CODE_VA,&ignored);
     __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
     __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
     __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
