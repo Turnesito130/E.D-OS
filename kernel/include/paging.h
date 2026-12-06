@@ -41,4 +41,7 @@ int edos_paging_unmap_4k(edos_paging_space_t *space, ed_u64 virtual_address,
 int edos_paging_translate(const edos_paging_space_t *space,
                           ed_u64 virtual_address, ed_u64 *physical_out,
                           ed_u64 *flags_out);
+/* Validate every page in a user-readable virtual range, including U/S bits at all levels. */
+int edos_paging_validate_user_range(const edos_paging_space_t *space,
+                                    ed_u64 start, ed_u64 length);
 #endif
