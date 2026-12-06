@@ -220,7 +220,7 @@ const server = createServer(async (req, res) => {
           if (!challenge.code_verifier || sha256(challenge.code_verifier) !== challenge.code_verifier_hash) {
             throw new Error("La comprobación PKCE no es válida.");
           }
-          await client.query("UPDATE oidc_login_challenges SET consumed_at = now() WHERE state_hash = $1", [sha256(state)]);
+          await client.query("UPDATE oidc_login_challenges SET consumed_at = now(), code_verifier = NULL WHERE state_hash = $1", [sha256(state)]);
           await client.query("COMMIT");
         } catch (error) {
           await client.query("ROLLBACK");
@@ -346,7 +346,7 @@ const server = createServer(async (req, res) => {
           "INSERT INTO eden_password_reset_tokens (token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '30 minutes')",
           [sha256(resetToken), found.rows[0].id]
         );
-        const resetUrl = new URL("/reset-password", EDEN_ID_PUBLIC_URL);
+        const resetUrl = new URL(EDEN_ID_PUBLIC_URL.replace(/\\/+$/, "") + "/apps/reset-password.html");
         resetUrl.searchParams.set("token", resetToken);
         const mail = await fetch("https://api.resend.com/emails", {
           method: "POST",
