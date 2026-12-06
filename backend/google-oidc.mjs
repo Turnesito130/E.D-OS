@@ -77,7 +77,7 @@ async function googleJwks() {
   return jwksCache.keys;
 }
 
-export async function verifyGoogleIdToken(idToken, { clientId, expectedNonce, now = Date.now() }) {
+export async function verifyGoogleIdToken(idToken, { clientId, expectedNonce, expectedNonceHash, now = Date.now() }) {
   if (typeof idToken !== "string" || idToken.length > 12000) throw new Error("ID token no válido.");
   const parts = idToken.split(".");
   if (parts.length !== 3) throw new Error("ID token mal formado.");
@@ -102,7 +102,7 @@ export async function verifyGoogleIdToken(idToken, { clientId, expectedNonce, no
       !Number.isFinite(claims.exp) || claims.exp <= nowSeconds ||
       !Number.isFinite(claims.iat) || claims.iat > nowSeconds + 60 ||
       claims.iat < nowSeconds - 3600 ||
-      !safeEqualText(claims.nonce, expectedNonce) ||
+      !(expectedNonceHash ? sha256(String(claims.nonce || "")) === expectedNonceHash : safeEqualText(claims.nonce, expectedNonce)) ||
       typeof claims.sub !== "string" || claims.sub.length < 1 ||
       typeof claims.email !== "string" || claims.email.length > 254 ||
       claims.email_verified !== true) {
