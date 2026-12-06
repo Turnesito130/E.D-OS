@@ -2,6 +2,21 @@
 #include <stdio.h>
 #include <string.h>
 #include "syscall.h"
+#include "paging.h"
+#define TEST_PAGES 32U
+static ed_u64 paging_pages[TEST_PAGES][512];
+static unsigned int paging_allocated;
+static ed_u64 test_alloc_page(void *opaque) {
+    (void)opaque;
+    if (paging_allocated >= TEST_PAGES) return EDOS_PAGING_INVALID;
+    return (ed_u64)(paging_allocated++) * 4096ULL;
+}
+static ed_u64 *test_phys_to_virt(ed_u64 physical, void *opaque) {
+    (void)opaque;
+    if ((physical & 4095ULL) || physical / 4096ULL >= TEST_PAGES) return 0;
+    return paging_pages[physical / 4096ULL];
+}
+
 
 typedef struct { char output[32]; ed_u64 length; ed_u64 exit_status; unsigned int yields; } test_state;
 static int capture(const char *buffer, ed_u64 length, void *opaque) {
@@ -42,10 +57,17 @@ static void yield_task_b(void) {
 int main(void) {
     const char message[] = "E.D-OS";
     test_state state = {0};
+    edos_paging_space_t user_space;
+    ed_u64 message_address = (ed_u64)(unsigned long long)message;
+    ed_u64 message_page = message_address & ~4095ULL;
+    assert(edos_paging_init(&user_space, test_alloc_page, test_phys_to_virt, 0));
+    assert(edos_paging_map_4k(&user_space, message_page, 0x9000,
+        EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
     edos_syscall_context_t context = {
-        .user_start = (ed_u64)(unsigned long long)message,
-        .user_end = (ed_u64)(unsigned long long)(message + sizeof(message)),
-        .pid = 42, .write = capture, .yield = do_yield, .exit = do_exit,
+        .user_start = message_page,
+        .user_end = message_page + 8192ULL,
+        .pid = 42, .address_space = &user_space,
+        .write = capture, .yield = do_yield, .exit = do_exit,
         .opaque = &state
     };
     assert(edos_syscall_dispatch(EDOS_SYSCALL_GETPID, 0, 0, &context) == 42);
@@ -54,6 +76,9 @@ int main(void) {
     assert(state.length == 6 && memcmp(state.output, "E.D-OS", 6) == 0);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
         context.user_end - 2, 4, &context) == EDOS_SYSCALL_EFAULT);
+    /* In-range but unmapped user memory must not be dereferenced by the kernel. */
+    assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
+        message_page + 4096ULL, 1, &context) == EDOS_SYSCALL_EFAULT);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
         context.user_start, EDOS_SYSCALL_MAX_WRITE + 1, &context) == EDOS_SYSCALL_EINVAL);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_YIELD, 0, 0, &context) == EDOS_SYSCALL_OK);
