@@ -359,7 +359,8 @@ const server = createServer(async (req, res) => {
         });
         if (!mail.ok) {
           await pool.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [sha256(resetToken)]);
-          return send(res, 503, { error: "No se pudo enviar el correo de recuperación. Inténtalo más tarde." });
+          console.error("Eden ID: el proveedor de correo no pudo enviar un mensaje de recuperación.");
+          return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
         }
       }
       return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
