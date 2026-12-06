@@ -39,3 +39,7 @@ Rama de trabajo: `arquitectura/0.1`. Mantener `main` sin cambios durante esta et
 - El panel «Estado del sistema» informa de conexión, contexto seguro, estimación de almacenamiento web y memoria JavaScript cuando el navegador expone esa métrica. Los datos no disponibles se muestran como no compatibles, no como cero.
 - La aplicación Terminal ofrece `help`, `clear`, `date`, `status`, `open`, `echo`, `history` y `about`. Es un intérprete de órdenes del escritorio web: no ejecuta binarios, procesos del kernel ni comandos del dispositivo.
 - El workflow `.github/workflows/frontend-check.yml` comprueba la sintaxis de los módulos JavaScript en cada cambio relevante.
+
+## Endurecimiento técnico 0.2
+
+- [Plan de endurecimiento técnico](docs/ENDURECIMIENTO_TECNICO_0.2.md): auditoría de las áreas difíciles, límites actuales, hitos y criterios de aceptación para kernel, memoria, drivers, almacenamiento, seguridad, red, interfaz, compatibilidad y nube.
