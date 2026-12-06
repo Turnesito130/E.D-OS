@@ -54,6 +54,9 @@ static unsigned char boot_task_stack_a[8192] __attribute__((aligned(16)));
 static unsigned char boot_task_stack_b[8192] __attribute__((aligned(16)));
 static edos_scheduler_t preempt_scheduler;
 static ed_u64 preempt_task_a, preempt_task_b, preempt_task_monitor;
+static edos_paging_space_t preempt_space_a, preempt_space_b;
+static volatile ed_u64 *preempt_counter_page_a, *preempt_counter_page_b;
+#define PREEMPT_COUNTER_VA 0x0000500000000000ULL
 static volatile ed_u64 preempt_a_started, preempt_b_started;
 static ed_u64 boot_fault_address;
 #define RING3_CODE_VA 0x0000400000000000ULL
@@ -204,8 +207,7 @@ static void preempt_monitor_entry(void){
     __asm__ volatile("cli" ::: "memory");
     if(!preempt_a_started||!preempt_b_started||!preempt_counter_page_a||!preempt_counter_page_b||*preempt_counter_page_a<1000ULL||*preempt_counter_page_b<1000ULL||
        preempt_scheduler.preemptive_switches<3ULL||
-       !edos_scheduler_validate(&preempt_scheduler)||
-       !preempt_counter_page_a||!preempt_counter_page_b){
+       !edos_scheduler_validate(&preempt_scheduler)){
         serial("PREEMPTIVE_SCHEDULER_ERROR\n");
         for(;;)__asm__ volatile("cli; hlt");
     }
