@@ -57,6 +57,44 @@ int edos_paging_adopt(edos_paging_space_t *space, ed_u64 root_physical,
     return 1;
 }
 
+
+/*
+ * Build a fresh lower half for a process while sharing the kernel's
+ * supervisor-only upper-half mappings. User mappings are never copied.
+ * The source and destination must remain alive while the destination runs.
+ */
+int edos_paging_clone_kernel(edos_paging_space_t *destination,
+                             const edos_paging_space_t *kernel_space) {
+    if (!destination || !kernel_space || !kernel_space->initialized ||
+        !kernel_space->alloc_page || !kernel_space->phys_to_virt)
+        return 0;
+    ed_u64 *source_root = kernel_space->phys_to_virt(
+        kernel_space->root_physical, kernel_space->opaque);
+    if (!source_root) return 0;
+    ed_u64 root_physical = kernel_space->alloc_page(kernel_space->opaque);
+    if (root_physical == EDOS_PAGING_INVALID ||
+        (root_physical & (PAGE_SIZE - 1ULL)) ||
+        (root_physical & ~EDOS_PAGE_ADDRESS_MASK))
+        return 0;
+    ed_u64 *root = kernel_space->phys_to_virt(root_physical,
+                                               kernel_space->opaque);
+    if (!root) return 0;
+    clear_table(root);
+    for (unsigned int index = 256U; index < PAGE_ENTRIES; ++index) {
+        /* User-accessible upper-half entries would violate the isolation boundary. */
+        if ((source_root[index] & (EDOS_PAGE_PRESENT | EDOS_PAGE_USER)) ==
+            (EDOS_PAGE_PRESENT | EDOS_PAGE_USER))
+            return 0;
+        root[index] = source_root[index];
+    }
+    destination->root_physical = root_physical;
+    destination->alloc_page = kernel_space->alloc_page;
+    destination->phys_to_virt = kernel_space->phys_to_virt;
+    destination->opaque = kernel_space->opaque;
+    destination->initialized = 1;
+    return 1;
+}
+
 int edos_paging_find_unused_pml4(const edos_paging_space_t *space,
                                   ed_u64 *virtual_out) {
     if (!space || !space->initialized || !virtual_out) return 0;
