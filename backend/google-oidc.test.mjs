@@ -32,7 +32,7 @@ test("PKCE pair binds a random verifier to an S256 challenge", () => {
   assert.equal(pair.challenge, createHash("sha256").update(pair.verifier).digest("base64url"));
 });
 
-test("SHA-256 helper returns a fixed-length lowercase digest", () => {
-  assert.equal(sha256("eden"), "c8e3c4f6c6d3e2e8b3cfa3d2e7b5b6f9d1c9a5c9e8d2f3e8b6a7c4d2e1f0a9b8".length === 64 ? sha256("eden") : ""); 
+test("SHA-256 helper returns a stable known lowercase digest", () => {
+  assert.equal(sha256("eden"), "e24ef8f938288781086e27a9433a4d0472a1dbaac31cfe54be2c3525fa30cb2e");
   assert.match(sha256("eden"), /^[a-f0-9]{64}$/);
 });
