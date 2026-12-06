@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f7f8fa">
-<title>E.D-OS · Escritorio 0.1</title>
+<title>Eden-OS · Escritorio 0.1</title>
 <style>
 :root{color-scheme:light;--ink:#20242b;--muted:#7d8490;--line:#e8eaee;--panel:rgba(255,255,255,.84);--shadow:0 12px 40px rgba(34,43,58,.07)}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:radial-gradient(ellipse at 70% 35%,#fff 0,#f8f9fb 42%,#f0f2f5 100%);overflow:hidden}
@@ -77,7 +77,7 @@ main{display:grid;grid-template-columns:270px 1fr;gap:22px;padding:20px 30px 105
 .window-content:has(> .app-frame){padding:0;overflow:hidden;display:flex;min-height:0}
 .app-frame{display:block;flex:1 1 auto;width:100%;height:100%;min-height:0;border:0;background:#f5f6f8}
 
-/* E.D-OS visual refresh 0.2 — presentation only; app behavior remains unchanged */
+/* Eden-OS visual refresh 0.2 — presentation only; app behavior remains unchanged */
 :root{--ink:#20283a;--muted:#78849a;--line:rgba(130,148,180,.2);--panel:rgba(255,255,255,.76);--shadow:0 18px 55px rgba(43,61,96,.10)}
 body{background:radial-gradient(ellipse at 74% 28%,rgba(191,211,255,.58),transparent 34%),radial-gradient(ellipse at 48% 90%,rgba(218,207,255,.42),transparent 38%),linear-gradient(135deg,#f4f7fc 0%,#e9eef8 52%,#f5f3fb 100%);color:#20283a}
 .top{height:70px;padding:0 38px;border-bottom:1px solid rgba(150,165,192,.16);background:rgba(255,255,255,.28);backdrop-filter:blur(18px)}
@@ -124,11 +124,11 @@ main{grid-template-columns:286px minmax(0,1fr);gap:24px;padding:24px 34px 112px;
 </style>
 </head>
 <body>
-<header class="top"><div class="brand">E.D-OS</div><div class="version">DESKTOP · 0.1</div></header>
+<header class="top"><div class="brand">Eden-OS</div><div class="version">DESKTOP · 0.1</div></header>
 <main>
 <aside class="sidebar">
 <section class="panel"><h2>Tareas</h2><div class="sub">Tu espacio de organización</div>
-<div id="tasks"><label class="task"><input type="checkbox"><span>Explorar E.D-OS</span></label><label class="task"><input type="checkbox"><span>Organizar mis ideas</span></label></div>
+<div id="tasks"><label class="task"><input type="checkbox"><span>Explorar Eden-OS</span></label><label class="task"><input type="checkbox"><span>Organizar mis ideas</span></label></div>
 <button class="add" id="addTask">＋ Añadir tarea</button></section>
 <section class="panel"><h2>Dispositivos</h2><div class="sub">Tu ecosistema conectado</div>
 <div class="device"><div class="device-icon">▣</div><div><strong>Este ordenador</strong><small>Dispositivo actual</small></div><span class="status"></span></div>
@@ -139,7 +139,7 @@ main{grid-template-columns:286px minmax(0,1fr);gap:24px;padding:24px 34px 112px;
 <section class="workspace" aria-label="Espacio de trabajo"><div class="orb"></div><div class="welcome"><h1>Tu espacio.</h1><p>Todo empieza aquí.</p></div></section>
 </main>
 <div class="dock-wrap"><nav class="dock" aria-label="Aplicaciones">
-<button class="app" title="Inicio" data-app="Inicio">⌂</button><button class="app" title="Terminal" data-app="Terminal">›_</button><button class="app" title="Archivos" data-app="Archivos">▤</button><button class="app" title="Navegador" data-app="Navegador">◎</button><button class="app" title="E.D. Freedom" data-app="E.D. Freedom">↗</button><button class="app" title="Ajustes" data-app="Ajustes">⚙</button><button class="app" title="E.D. Connect" data-app="E.D. Connect">⌘</button><button class="app" title="E.D. Ecosystem" data-app="E.D. Ecosystem">◈</button><span class="sep"></span><button class="ed" id="ed" title="Asistente E.D.">E.D.</button><time class="clock" id="clock">--:--</time>
+<button class="app" title="Inicio" data-app="Inicio">⌂</button><button class="app" title="Terminal" data-app="Terminal">›_</button><button class="app" title="Archivos" data-app="Archivos">▤</button><button class="app" title="Navegador" data-app="Navegador">◎</button><button class="app" title="Eden Freedom" data-app="Eden Freedom">↗</button><button class="app" title="Ajustes" data-app="Ajustes">⚙</button><button class="app" title="Eden Connect" data-app="Eden Connect">⌘</button><button class="app" title="Eden Ecosystem" data-app="Eden Ecosystem">◈</button><span class="sep"></span><button class="ed" id="ed" title="Asistente Eden">Eden</button><time class="clock" id="clock">--:--</time>
 </nav></div><div id="windowLayer" aria-live="polite"></div><div class="toast" id="toast" role="status"></div>
 <script src="./js/window-manager.js" defer></script>
 <script src="./js/system-tools.js" defer></script>
@@ -149,7 +149,7 @@ main{grid-template-columns:286px minmax(0,1fr);gap:24px;padding:24px 34px 112px;
 <script>
 const toast=document.getElementById('toast');let toastTimer;
 function notify(message){toast.textContent=message;toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('show'),1900)}
-document.getElementById('ed').addEventListener('click',()=>notify('El asistente E.D. se integrará aquí.'));
+document.getElementById('ed').addEventListener('click',()=>notify('El asistente Eden se integrará aquí.'));
 function saveTasks(){localStorage.setItem('ed-os-tasks',JSON.stringify([...document.querySelectorAll('#tasks .task')].map(row=>({text:row.querySelector('span').textContent,done:row.querySelector('input').checked}))));}
 function bindTask(row){row.querySelector('input').addEventListener('change',()=>{row.classList.toggle('done',row.querySelector('input').checked);saveTasks();});}
 const savedTasks=JSON.parse(localStorage.getItem('ed-os-tasks')||'null');
@@ -161,7 +161,7 @@ let desktopPrefs={};try{desktopPrefs=JSON.parse(localStorage.getItem('ed-os-sett
 
 <div id="accessGate" role="dialog" aria-modal="true" aria-labelledby="accessTitle">
   <form class="access-card" id="accessForm">
-    <div class="access-mark">E.D-OS</div>
+    <div class="access-mark">Eden-OS</div>
     <h1 id="accessTitle">Acceso protegido</h1>
     <p>Configura un código local para este navegador.</p>
     <label for="accessPin" class="window-note">Código de acceso</label>
