@@ -120,6 +120,8 @@ jobs:
           grep -q "RING3_SYSCALL_WRITE_OK" kernel/build/qemu-serial.log
           grep -q "RING3_USERMODE_OK" kernel/build/qemu-serial.log
           grep -q "RING3_USERMODE_TEST_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_SEPARATE_CR3_ENTER" kernel/build/qemu-serial.log
+          grep -q "RING3_KERNEL_CR3_RESTORED" kernel/build/qemu-serial.log
           grep -q "KERNEL_HEAP_RUNTIME_OK" kernel/build/qemu-serial.log
           grep -q "PCI_ENUMERATION_OK" kernel/build/qemu-serial.log
           grep -q "PCI_BAR_DECODE_OK" kernel/build/qemu-serial.log
@@ -169,6 +171,8 @@ jobs:
           grep -q "RING3_SYSCALL_WRITE_OK" kernel/build/qemu-uefi-serial.log
           grep -q "RING3_USERMODE_OK" kernel/build/qemu-uefi-serial.log
           grep -q "RING3_USERMODE_TEST_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_SEPARATE_CR3_ENTER" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_KERNEL_CR3_RESTORED" kernel/build/qemu-uefi-serial.log
           grep -q "KERNEL_HEAP_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PCI_ENUMERATION_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PCI_BAR_DECODE_OK" kernel/build/qemu-uefi-serial.log
