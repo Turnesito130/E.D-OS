@@ -1,4 +1,4 @@
-name: E.D-OS frontend checks
+name: Eden-OS frontend checks
 
 on:
   push:
@@ -15,6 +15,9 @@ on:
     paths:
       - "index.html"
       - "js/**"
+      - "apps/**"
+      - "connect.html"
+      - "scripts/**"
       - ".github/workflows/frontend-check.yml"
   workflow_dispatch:
 
