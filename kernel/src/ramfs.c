@@ -1,7 +1,7 @@
 #include "ramfs.h"
 static int valid_name(const char *name) {
  if(!name || !name[0]) return 0;
- ed_u64 n=0; while(name[n] && n<=EDOS_RAMFS_NAME_MAX) { if(name[n]=='/' || name[n]=='\\') return 0; ++n; }
+ ed_u64 n=0; while(n<=EDOS_RAMFS_NAME_MAX && name[n]) { if(name[n]=='/' || name[n]=='\\') return 0; ++n; }
  return n>0 && n<=EDOS_RAMFS_NAME_MAX;
 }
 static edos_ramfs_file_t *find_file(edos_ramfs_t *fs,const char *name) {
@@ -23,7 +23,7 @@ int edos_ramfs_create(edos_ramfs_t *fs,const char *name) {
  if(!fs || !fs->initialized || !valid_name(name) || find_file(fs,name)) return 0;
  for(unsigned int i=0;i<EDOS_RAMFS_MAX_FILES;++i) if(!fs->files[i].used) {
   edos_ramfs_file_t *f=&fs->files[i]; unsigned int j=0;
-  while(name[j] && j<=EDOS_RAMFS_NAME_MAX) { f->name[j]=name[j]; ++j; }
+  while(j<=EDOS_RAMFS_NAME_MAX && name[j]) { f->name[j]=name[j]; ++j; }
   f->name[j]=0; f->size=0;
   for(ed_u64 k=0;k<EDOS_RAMFS_FILE_CAPACITY;++k) f->data[k]=0;
   f->used=1; return 1;
