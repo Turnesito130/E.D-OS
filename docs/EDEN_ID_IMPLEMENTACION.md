@@ -1,7 +1,7 @@
 # Eden ID — implementación segura
 
 **Rama:** `arquitectura/0.1`  
-**Estado:** especificación de implementación; todavía no es un servicio listo para cuentas reales.
+**Estado:** base OIDC y migración añadidas; todavía no está conectada a las rutas de la API ni desplegada. No crear cuentas reales.
 
 ## Objetivo acordado
 
@@ -61,3 +61,21 @@ No se debe pedir ni guardar la contraseña de Google. El secreto OAuth nunca se 
 - Despliegue y pruebas de integración contra PostgreSQL real.
 
 Hasta superar esos criterios, Eden ID debe seguir etiquetado como experimental y no utilizarse para datos personales reales.
+
+
+## Trabajo realizado en la rama
+
+- Añadido `backend/google-oidc.mjs`: construcción de URL OIDC con PKCE S256, intercambio del código y validación criptográfica RS256 del ID token contra las claves públicas JWKS de Google. Comprueba emisor, audiencia, expiración, emisión, nonce y correo verificado.
+- Añadida migración aditiva `backend/migrations/001_eden_id_google_oidc.sql`: identidades externas por `(issuer, subject)`, desafíos OIDC de un solo uso y tokens temporales de configuración inicial. No altera cuentas existentes.
+- Añadidas pruebas unitarias iniciales para URL OIDC, entropía de secretos y SHA-256; incluidas en el comando `npm run check`.
+
+## Pendiente antes de que sea funcional
+
+- Integrar inicio/callback OIDC y consumo atómico de desafíos en `backend/server.mjs`.
+- Implementar finalización del alta: token de onboarding de un solo uso, contraseña Eden (scrypt) y emisión de sesión.
+- Añadir la interfaz de popup y el intercambio de mensajes con comprobación estricta del origen.
+- Crear pruebas de integración con PostgreSQL para repetición de state/nonce, doble callback, cuentas existentes, colisión de correo, caducidad y aislamiento.
+- Ejecutar `npm run check` en Node.js 20+ y pruebas con PostgreSQL; revisar logs reales.
+- Configurar el cliente OAuth en Google Cloud, dominio HTTPS, callback exacto y secretos del servidor.
+
+**No desplegar ni permitir altas reales todavía.** El módulo OIDC es una pieza de la implementación, no una autenticación ya conectada. La contraseña de Google nunca debe solicitarse ni almacenarse.
