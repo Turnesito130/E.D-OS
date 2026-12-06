@@ -98,6 +98,7 @@ La interfaz `apps/ecosystem.html` ya tiene botón de Google, finalización del a
 - `DATABASE_URL` y la migración `backend/migrations/001_eden_id_google_oidc.sql`.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_OAUTH_REDIRECT_URI` (callback exacto: `https://TU_API/v1/auth/google/callback`).
 - `EDEN_ID_APP_ORIGIN`: origen HTTPS exacto de la página de Eden ID, sin ruta.
+- `CORS_ORIGINS`: debe incluir ese mismo origen HTTPS para las llamadas fetch desde la interfaz.
 - `EDEN_ID_PUBLIC_URL`: URL base pública de la aplicación, incluyendo la ruta del sitio si existe; se utiliza para construir `/apps/reset-password.html`.
 - Para recuperación: `RESEND_API_KEY` y `EDEN_ID_FROM_EMAIL` con un remitente verificado en Resend.
 
