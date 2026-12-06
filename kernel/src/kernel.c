@@ -122,7 +122,7 @@ static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     edos_paging_space_t process_space;
     if(!edos_paging_clone_kernel(&process_space,kernel_space)){
         (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
-        serial("RING3_ADDRESS_SPACE_ERROR\\n");return 0;
+        serial("RING3_ADDRESS_SPACE_ERROR\n");return 0;
     }
     int code_mapped=edos_paging_map_4k(&process_space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
     int data_mapped=code_mapped&&edos_paging_map_4k(&process_space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
@@ -159,11 +159,11 @@ static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     u64 kernel_cr3=0;
     __asm__ volatile("mov %%cr3, %0":"=r"(kernel_cr3));
     __asm__ volatile("mov %0, %%cr3"::"r"(process_space.root_physical):"memory");
-    serial("RING3_SEPARATE_CR3_ENTER\\n");
+    serial("RING3_SEPARATE_CR3_ENTER\n");
     edos_context_switch(&ring3_kernel_context,&ring3_user_context);
     __asm__ volatile("cli" ::: "memory");
     __asm__ volatile("mov %0, %%cr3"::"r"(kernel_cr3):"memory");
-    serial("RING3_KERNEL_CR3_RESTORED\\n");
+    serial("RING3_KERNEL_CR3_RESTORED\n");
     unsigned short kernel_data=0x10U;
     __asm__ volatile("mov %0, %%ds; mov %0, %%es; mov %0, %%ss"::"r"(kernel_data):"memory");
     (void)edos_tss_set_rsp0(kernel_stack_top);
