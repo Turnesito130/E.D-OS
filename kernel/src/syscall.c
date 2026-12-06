@@ -11,6 +11,9 @@ ed_u64 edos_syscall_dispatch(ed_u64 number, ed_u64 arg0, ed_u64 arg1,
         if (arg0 < context->user_start || arg0 > context->user_end ||
             arg1 > context->user_end - arg0)
             return EDOS_SYSCALL_EFAULT;
+        if (!context->address_space ||
+            !edos_paging_validate_user_range(context->address_space, arg0, arg1))
+            return EDOS_SYSCALL_EFAULT;
         if (!context->write) return EDOS_SYSCALL_ENOSYS;
         return context->write((const char *)(unsigned long long)arg0,
                               arg1, context->opaque) ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
