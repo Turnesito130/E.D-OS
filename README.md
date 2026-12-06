@@ -19,7 +19,7 @@ Proyecto experimental para construir, por etapas, un sistema operativo y ecosist
 
 Eden-OS tendrá kernel propio y no dependerá del kernel Linux para arrancar ni funcionar. Para el primer prototipo se ha integrado Limine como cargador externo; Limine entrega el control al ELF del kernel Eden-OS, no sustituye al núcleo.
 
-La última ejecución completa confirmada del kernel pasó en `arquitectura/0.1` (commit `ce041be4`): pruebas host, arranque BIOS/UEFI en QEMU, scheduler preemptivo ring 0, IPC bloqueante, VFS sobre RAMFS/EDFS, PCI con nueve BAR, ATA PIO con lectura/escritura y EDFS/VFS tras remontar un disco IDE virtual. Una prueba QMP también inyectó una tecla y confirmó su recepción por IRQ1 del teclado PS/2. Aún no hay ring 3, aislamiento de procesos, APIC/SMP, DMA/AHCI/NVMe ni soporte universal de hardware.
+La última ejecución completa confirmada del kernel pasó en `arquitectura/0.1` (commit `bef389e9`): pruebas host, compilación del ELF e ISO, arranque BIOS y UEFI en QEMU, scheduler preemptivo ring 0, IPC, VFS sobre RAMFS/EDFS, PCI, ATA PIO con lectura/escritura y EDFS/VFS tras remontar un disco IDE virtual. Una prueba QMP también inyectó una tecla y confirmó su recepción por IRQ1 del teclado PS/2. Esta iteración endurece IPC para rechazar destinatarios inexistentes o terminados y acota la lectura de nombres en RAMFS/VFS. El flujo completo de GitHub Actions terminó correctamente. Aún no se ha habilitado ni validado ring 3; tampoco hay aislamiento de procesos, APIC/SMP, DMA/AHCI/NVMe ni soporte universal de hardware.
 
 ## Backend de Eden Ecosystem
 
@@ -45,7 +45,7 @@ Rama de trabajo: `arquitectura/0.1`. Mantener `main` sin cambios durante esta et
 - El acceso local rechaza verificadores/sales con formato incorrecto y limita el contador de fallos guardado. El bloqueo sigue siendo una barrera local y manipulable, no autenticación del sistema operativo.
 - Archivos limita importaciones y restauraciones, valida el conjunto completo antes de sustituir los datos, normaliza nombres y conserva los datos anteriores si la copia nueva no se puede guardar.
 - Se han ejecutado las comprobaciones de sintaxis de JavaScript y scripts HTML inline en GitHub Actions para el commit `9c365c8`; resultado: correcto.
-- No se ha modificado el código del kernel ni la rama `main`.
+- El kernel sí recibió cambios en IPC, validación de nombres RAMFS/VFS y pruebas asociadas; `main` permanece intacta. La compilación, BIOS, UEFI, ATA PIO y teclado emulado se han comprobado en GitHub Actions.
 
 ## Endurecimiento técnico 0.2
 
