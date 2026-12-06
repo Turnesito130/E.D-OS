@@ -38,6 +38,24 @@ int main(void) {
     ed_u64 unused_va = 0;
     assert(edos_paging_find_unused_pml4(&adopted, &unused_va));
     assert(((unused_va >> 39) & 0x1ffULL) == 257ULL);
+
+    /* A process gets a distinct CR3: kernel mappings are shared, user mappings are not. */
+    assert(edos_paging_map_4k(&space, va, 0x9000,
+        EDOS_PAGE_PRESENT | EDOS_PAGE_WRITE));
+    edos_paging_space_t process;
+    assert(edos_paging_clone_kernel(&process, &space));
+    assert(process.root_physical != space.root_physical);
+    ed_u64 process_user_va = 0x0000400000000000ULL;
+    assert(edos_paging_map_4k(&process, process_user_va, 0xa000,
+        EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
+    assert(edos_paging_translate(&process, process_user_va, &translated, &flags));
+    assert(translated == 0xa000 && (flags & EDOS_PAGE_USER));
+    assert(!edos_paging_translate(&space, process_user_va, &translated, 0));
+    assert(edos_paging_translate(&process, va, &translated, &flags));
+    assert(translated == 0x9000 && !(flags & EDOS_PAGE_USER));
+    assert(edos_paging_translate(&space, va, &translated, &flags));
+    assert(translated == 0x9000 && !(flags & EDOS_PAGE_USER));
+
     puts("PAGING_TESTS_OK");
     return 0;
 }
