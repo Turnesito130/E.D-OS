@@ -19,7 +19,7 @@ footer{font-size:10px;color:#a1a8b1;text-align:center;padding:20px}
 <h2>Tu cuenta E.D.</h2><p class="muted">Prototipo conectado a una API que debe estar desplegada y configurada por el equipo.</p>
 <div class="field"><label>Dirección de la API (HTTPS)</label><input id="api" type="url" placeholder="https://api.tu-dominio-ed.com"></div>
 <div class="row"><div class="field"><label>Correo</label><input id="email" type="email" autocomplete="username"></div><div class="field"><label>Contraseña (mínimo 12 caracteres)</label><input id="password" type="password" autocomplete="current-password"></div></div>
-<div class="row"><button class="primary" id="login">Iniciar sesión</button><button id="register">Crear cuenta</button></div><div class="status" id="authStatus" aria-live="polite"></div>
+<div class="row"><button class="primary" id="login">Iniciar sesión</button><button id="register">Crear cuenta</button><button id="googleLogin">Continuar con Google</button><button id="forgotPassword">Recuperar contraseña</button></div><div class="status" id="authStatus" aria-live="polite"></div><div id="googleOnboarding" class="hidden"><hr style="border:0;border-top:1px solid #eef0f3;margin:18px 0"><h2>Termina de crear tu Eden ID</h2><p class="muted">Google ha verificado tu correo. Ahora crea una contraseña propia de Eden; no será tu contraseña de Google.</p><div class="field"><label>Nueva contraseña Eden (12–200 caracteres)</label><input id="edenNewPassword" type="password" autocomplete="new-password"></div><button class="primary" id="completeGoogleOnboarding">Crear mi Eden ID</button><div class="status" id="onboardingStatus" aria-live="polite"></div></div>
 </section>
 <section class="card hidden" id="dashboard">
 <div class="row" style="justify-content:space-between"><div><h2>Tu ecosistema</h2><div class="muted" id="identity"></div></div><button id="logout">Cerrar sesión</button></div>
@@ -76,7 +76,7 @@ footer{font-size:10px;color:#a1a8b1;text-align:center;padding:20px}
 <script>
 (() => {
 'use strict';
-let token = null, account = null, devices = [];
+let token = null, account = null, devices = [], googleOnboardingToken = null;
 let appCapabilities = [], appPermissionGrants = [];
 let pairingPollTimer = null, pairingExpiresAt = 0;
 const $ = id => document.getElementById(id);
@@ -199,6 +199,48 @@ async function revokeDevice(id) {
 }
 $('login').onclick=()=>auth('login');
 $('register').onclick=()=>auth('register');
+$('googleLogin').onclick=()=>{
+  try {
+    if(!api() || !/^https:\/\//i.test(api())) throw new Error('Introduce primero la dirección HTTPS de la API.');
+    const popup=window.open(api()+'/v1/auth/google/start','eden-google-auth','popup,width=520,height=680');
+    if(!popup) throw new Error('El navegador ha bloqueado la ventana. Permite ventanas emergentes para Eden.');
+    status('authStatus','Completa la verificación de Google en la ventana abierta.');
+  } catch(e) { status('authStatus',e.message); }
+};
+window.addEventListener('message',event=>{
+  let expectedOrigin;
+  try { expectedOrigin=new URL(api()).origin; } catch { return; }
+  if(event.origin!==expectedOrigin || !event.data || typeof event.data.type!=='string') return;
+  if(event.data.type==='eden-auth-success' && event.data.data) {
+    googleOnboardingToken=null; show('googleOnboarding',false);
+    enter(event.data.data); status('authStatus','Has iniciado sesión con tu Eden ID.');
+  } else if(event.data.type==='eden-google-onboarding' && typeof event.data.onboardingToken==='string') {
+    googleOnboardingToken=event.data.onboardingToken;
+    if(event.data.email) $('email').value=event.data.email;
+    show('googleOnboarding',true);
+    status('authStatus','Correo verificado. Crea ahora tu contraseña independiente de Eden.');
+  } else if(event.data.type==='eden-auth-error') {
+    status('authStatus',event.data.error||'No se pudo completar el acceso con Google.');
+  }
+});
+$('completeGoogleOnboarding').onclick=async()=>{
+  try {
+    if(!googleOnboardingToken) throw new Error('Vuelve a iniciar el proceso con Google.');
+    const {data}=await call('/v1/auth/google/complete',{method:'POST',body:JSON.stringify({
+      onboardingToken:googleOnboardingToken,password:$('edenNewPassword').value
+    })},false);
+    googleOnboardingToken=null; $('edenNewPassword').value=''; show('googleOnboarding',false);
+    enter(data); status('authStatus','Eden ID creado. Ya tienes una contraseña propia de Eden.');
+  } catch(e) { status('onboardingStatus',e.message); }
+};
+$('forgotPassword').onclick=async()=>{
+  const email=prompt('Introduce el correo de tu Eden ID:');
+  if(!email) return;
+  try {
+    const {data}=await call('/v1/auth/password-reset/request',{method:'POST',body:JSON.stringify({email})},false);
+    status('authStatus',data.message||'Si la cuenta existe, recibirás instrucciones.');
+  } catch(e) { status('authStatus',e.message); }
+};
 $('logout').onclick=async()=>{try{await call('/v1/auth/logout',{method:'POST'});}catch{} token=null;account=null;$('appCredentialToken').replaceChildren();show('appCredentialToken',false);renderPendingSync();show('auth',true);show('dashboard',false);show('pair',false);show('sync',false);show('cloud',false);show('security',false);};
 
 function renderSecurityRows(container, rows, kind) {
