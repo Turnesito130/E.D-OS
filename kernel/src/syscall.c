@@ -15,8 +15,16 @@ ed_u64 edos_syscall_dispatch(ed_u64 number, ed_u64 arg0, ed_u64 arg1,
             !edos_paging_validate_user_range(context->address_space, arg0, arg1))
             return EDOS_SYSCALL_EFAULT;
         if (!context->write) return EDOS_SYSCALL_ENOSYS;
-        return context->write((const char *)(unsigned long long)arg0,
-                              arg1, context->opaque) ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
+        /*
+         * Copy validated user bytes to a kernel-owned buffer before invoking
+         * a subsystem callback. Never hand a raw user pointer to kernel code.
+         */
+        char kernel_buffer[EDOS_SYSCALL_MAX_WRITE];
+        const char *user_buffer = (const char *)(unsigned long long)arg0;
+        for (ed_u64 i = 0; i < arg1; ++i)
+            kernel_buffer[i] = user_buffer[i];
+        return context->write(kernel_buffer, arg1, context->opaque)
+            ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
     }
     case EDOS_SYSCALL_EXIT:
         if (context->exit) {
