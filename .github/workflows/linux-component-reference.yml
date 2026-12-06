@@ -1,18 +1,8 @@
 name: E.D-OS kernel and Linux component reference
 
+# Linux is a large upstream reference build. Run it manually when reviewing
+# a planned component import; keep the fast E.D-OS kernel/boot CI on every push.
 on:
-  push:
-    branches: [kernel/linux-base-evaluation]
-    paths:
-      - "kernel/**"
-      - "docs/**"
-      - ".github/workflows/linux-component-reference.yml"
-  pull_request:
-    branches: [arquitectura/0.1]
-    paths:
-      - "kernel/**"
-      - "docs/**"
-      - ".github/workflows/linux-component-reference.yml"
   workflow_dispatch:
 
 permissions:
