@@ -1,6 +1,7 @@
 #include "scheduler.h"
 
 static edos_scheduler_t *active_interrupt_scheduler;
+static edos_task_t *find_task(edos_scheduler_t *s, ed_u64 id);
 
 static void load_task_address_space(edos_scheduler_t *s, const edos_task_t *task) {
     if (!s || !task || !s->load_address_space) return;
@@ -137,7 +138,7 @@ int edos_scheduler_validate(const edos_scheduler_t *s) {
             if (t->id != 0) return 0;
             continue;
         }
-        if (!t->id || !t->entry || (t->context_ready != 0 && t->context_ready != 1) ||
+        if (!t->id || !t->entry || (t->address_space_root && (t->address_space_root & 0xfffULL)) || (t->context_ready != 0 && t->context_ready != 1) ||
             (t->interrupt_context_ready != 0 && t->interrupt_context_ready != 1) ||
             (t->interrupt_context_ready && !t->interrupt_frame)) return 0;
         for (unsigned int j = i + 1; j < EDOS_SCHEDULER_MAX_TASKS; ++j)
