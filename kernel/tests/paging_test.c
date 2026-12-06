@@ -42,8 +42,12 @@ int main(void) {
     /* A process gets a distinct CR3: kernel mappings are shared, user mappings are not. */
     assert(edos_paging_map_4k(&space, va, 0x9000,
         EDOS_PAGE_PRESENT | EDOS_PAGE_WRITE));
+    /* Simulate a permissive bootloader PML4 bit; cloned kernel entries must be supervisor-only. */
+    pages[space.root_physical / 4096ULL][256] |= EDOS_PAGE_USER;
     edos_paging_space_t process;
     assert(edos_paging_clone_kernel(&process, &space));
+    ed_u64 *process_root = phys_to_virt(process.root_physical, 0);
+    assert(process_root && !(process_root[256] & EDOS_PAGE_USER));
     assert(process.root_physical != space.root_physical);
     ed_u64 process_user_va = 0x0000400000000000ULL;
     assert(edos_paging_map_4k(&process, process_user_va, 0xa000,
