@@ -81,3 +81,12 @@ make -C kernel iso LIMINE_DIR=/ruta/a/limine
 ```
 
 GitHub Actions ejecuta las pruebas unitarias, construye ELF e ISO híbrida y valida los arranques BIOS/UEFI y el disco ATA PIO en QEMU. Un resultado verde demuestra esas rutas concretas; no equivale a un sistema operativo de producción.
+
+
+## Reutilización de código abierto para mejorar E.D-OS
+
+La meta es elevar la calidad del kernel sin hacer que E.D-OS arranque usando el kernel Linux. Linux v6.18.67 se mantiene como árbol de referencia para estudiar y portar componentes concretos, no como kernel de arranque.
+
+La integración debe hacerse componente a componente: conservar avisos SPDX/copyright, registrar versión y archivo upstream, identificar dependencias y añadir pruebas antes de habilitar el código. Los subsistemas centrales de Linux (MM, scheduler, VFS y drivers) están acoplados a APIs internas; no se deben pegar archivos aislados sin portar sus contratos.
+
+El workflow `.github/workflows/linux-component-reference.yml` compila el ELF actual de E.D-OS y prepara una compilación x86-64 de referencia de Linux v6.18.67. Esta comparación no significa que Linux ya esté integrado ni que se haya validado un arranque de E.D-OS con componentes importados.
