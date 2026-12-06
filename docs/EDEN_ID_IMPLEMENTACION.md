@@ -79,3 +79,30 @@ Hasta superar esos criterios, Eden ID debe seguir etiquetado como experimental y
 - Configurar el cliente OAuth en Google Cloud, dominio HTTPS, callback exacto y secretos del servidor.
 
 **No desplegar ni permitir altas reales todavía.** El módulo OIDC es una pieza de la implementación, no una autenticación ya conectada. La contraseña de Google nunca debe solicitarse ni almacenarse.
+
+
+## Integración Eden ID añadida en `arquitectura/0.1`
+
+Se han añadido rutas de servidor para el flujo Google OIDC y la recuperación de contraseña:
+
+- `GET /v1/auth/google/start`: crea state, nonce y PKCE de un solo uso (10 minutos).
+- `GET /v1/auth/google/callback`: intercambia el código, valida firma/JWKS, issuer, audience, expiración, nonce y correo verificado. No vincula cuentas por coincidencia de correo.
+- `POST /v1/auth/google/complete`: crea la contraseña independiente de Eden y emite una sesión; el token de onboarding dura 20 minutos y solo se consume una vez.
+- `POST /v1/auth/password-reset/request`: envía un enlace de recuperación si el proveedor de correo está configurado.
+- `POST /v1/auth/password-reset/complete`: cambia la contraseña con token de un solo uso, caducidad de 30 minutos y revocación de las sesiones existentes.
+
+La interfaz `apps/ecosystem.html` ya tiene botón de Google, finalización del alta y solicitud de recuperación. Se añadió `apps/reset-password.html` para completar el restablecimiento.
+
+### Variables necesarias en el servidor
+
+- `DATABASE_URL` y la migración `backend/migrations/001_eden_id_google_oidc.sql`.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_OAUTH_REDIRECT_URI` (callback exacto: `https://TU_API/v1/auth/google/callback`).
+- `EDEN_ID_APP_ORIGIN`: origen HTTPS exacto de la página de Eden ID, sin ruta.
+- `EDEN_ID_PUBLIC_URL`: URL base pública de la aplicación, incluyendo la ruta del sitio si existe; se utiliza para construir `/apps/reset-password.html`.
+- Para recuperación: `RESEND_API_KEY` y `EDEN_ID_FROM_EMAIL` con un remitente verificado en Resend.
+
+Google y correo no quedan habilitados hasta que el operador configure esos secretos en el entorno del servidor. Nunca se guardan en GitHub ni en el navegador. No introducir contraseñas de Google en Eden ni en el chat.
+
+### Estado de verificación
+
+El código y la interfaz se han escrito en esta rama, pero todavía no se han ejecutado `npm run check`, pruebas con PostgreSQL, pruebas de navegador ni un despliegue. Por tanto, este flujo aún no debe utilizarse con cuentas reales. La integración con proveedores externos requiere configurar los valores anteriores y completar esas pruebas antes de producción.
