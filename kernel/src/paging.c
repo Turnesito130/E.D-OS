@@ -99,6 +99,8 @@ int edos_paging_map_4k(edos_paging_space_t *space, ed_u64 va,
         (pa & ~EDOS_PAGE_ADDRESS_MASK) || !(flags & EDOS_PAGE_PRESENT) ||
         (flags & ~ALLOWED_FLAGS)) return 0;
     int user = (flags & EDOS_PAGE_USER) != 0;
+    /* User mappings must stay in the lower canonical half; never expose the kernel half. */
+    if (user && va > 0x00007fffffffffffULL) return 0;
     ed_u64 *table = space->phys_to_virt(space->root_physical, space->opaque);
     if (!table) return 0;
     const unsigned int indexes[3] = {
