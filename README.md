@@ -40,6 +40,13 @@ Rama de trabajo: `arquitectura/0.1`. Mantener `main` sin cambios durante esta et
 - La aplicación Terminal ofrece `help`, `clear`, `date`, `status`, `open`, `echo`, `history` y `about`. Es un intérprete de órdenes del escritorio web: no ejecuta binarios, procesos del kernel ni comandos del dispositivo.
 - El workflow `.github/workflows/frontend-check.yml` comprueba la sintaxis de los módulos JavaScript en cada cambio relevante.
 
-## Endurecimiento técnico aplicado en esta iteración\n\n- El acceso local rechaza verificadores/sales con formato incorrecto y limita el contador de fallos guardado. El bloqueo sigue siendo una barrera local y manipulable, no autenticación del sistema operativo.\n- Archivos limita importaciones y restauraciones, valida el conjunto completo antes de sustituir los datos, normaliza nombres y conserva los datos anteriores si la copia nueva no se puede guardar.\n- Se han ejecutado las comprobaciones de sintaxis de JavaScript y scripts HTML inline en GitHub Actions para el commit `9c365c8`; resultado: correcto.\n- No se ha modificado el código del kernel ni la rama `main`.\n\n## Endurecimiento técnico 0.2
+## Endurecimiento técnico aplicado en esta iteración
+
+- El acceso local rechaza verificadores/sales con formato incorrecto y limita el contador de fallos guardado. El bloqueo sigue siendo una barrera local y manipulable, no autenticación del sistema operativo.
+- Archivos limita importaciones y restauraciones, valida el conjunto completo antes de sustituir los datos, normaliza nombres y conserva los datos anteriores si la copia nueva no se puede guardar.
+- Se han ejecutado las comprobaciones de sintaxis de JavaScript y scripts HTML inline en GitHub Actions para el commit `9c365c8`; resultado: correcto.
+- No se ha modificado el código del kernel ni la rama `main`.
+
+## Endurecimiento técnico 0.2
 
 - [Plan de endurecimiento técnico](docs/ENDURECIMIENTO_TECNICO_0.2.md): auditoría de las áreas difíciles, límites actuales, hitos y criterios de aceptación para kernel, memoria, drivers, almacenamiento, seguridad, red, interfaz, compatibilidad y nube.
