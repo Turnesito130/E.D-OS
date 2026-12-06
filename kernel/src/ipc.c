@@ -30,16 +30,32 @@ int edos_ipc_send_to(edos_ipc_endpoint_t *endpoint, edos_scheduler_t *scheduler,
                      ed_u64 sender_id, ed_u64 type, const void *payload, ed_u64 length) {
     if (!endpoint || !endpoint->initialized || !scheduler || !scheduler->initialized ||
         !sender_id || scheduler->current_id != sender_id ||
-        length > EDOS_IPC_PAYLOAD_MAX || (!payload && length)) return 0;
+        length > EDOS_IPC_PAYLOAD_MAX || (!payload && length) ||
+        !queue_valid(&endpoint->queue) ||
+        endpoint->queue.count >= EDOS_IPC_QUEUE_CAPACITY) return 0;
+
+    /* Never queue messages for a task that does not exist or has exited. */
+    edos_task_t *owner = (edos_task_t *)0;
+    for (unsigned int i = 0; i < EDOS_SCHEDULER_MAX_TASKS; ++i) {
+        edos_task_t *candidate = &scheduler->tasks[i];
+        if (candidate->id == endpoint->owner_task_id &&
+            candidate->state != EDOS_TASK_UNUSED) {
+            owner = candidate;
+            break;
+        }
+    }
+    if (!owner || owner->state == EDOS_TASK_EXITED) return 0;
+
     edos_ipc_message_t message;
     message.sender = sender_id;
     message.type = type;
     message.length = length;
     const unsigned char *src = (const unsigned char *)payload;
     for (ed_u64 i = 0; i < length; ++i) message.payload[i] = src[i];
-    if (!edos_ipc_send(&endpoint->queue, &message)) return 0;
-    (void)edos_scheduler_wake(scheduler, endpoint->owner_task_id);
-    return 1;
+
+    if (owner->state == EDOS_TASK_BLOCKED &&
+        !edos_scheduler_wake(scheduler, endpoint->owner_task_id)) return 0;
+    return edos_ipc_send(&endpoint->queue, &message);
 }
 
 int edos_ipc_receive_wait(edos_ipc_endpoint_t *endpoint, edos_scheduler_t *scheduler,
