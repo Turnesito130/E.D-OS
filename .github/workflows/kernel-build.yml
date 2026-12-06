@@ -117,6 +117,9 @@ jobs:
           grep -q "PMM_INVARIANTS_OK" kernel/build/qemu-serial.log
           grep -q "PAGING_TABLES_OK" kernel/build/qemu-serial.log
           grep -q "PAGING_ACTIVE_MAP_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_SYSCALL_WRITE_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_USERMODE_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_USERMODE_TEST_OK" kernel/build/qemu-serial.log
           grep -q "KERNEL_HEAP_RUNTIME_OK" kernel/build/qemu-serial.log
           grep -q "PCI_ENUMERATION_OK" kernel/build/qemu-serial.log
           grep -q "PCI_BAR_DECODE_OK" kernel/build/qemu-serial.log
@@ -163,6 +166,9 @@ jobs:
           grep -q "EDFS_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "VFS_EDFS_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PAGING_ACTIVE_MAP_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_SYSCALL_WRITE_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_USERMODE_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_USERMODE_TEST_OK" kernel/build/qemu-uefi-serial.log
           grep -q "KERNEL_HEAP_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PCI_ENUMERATION_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PCI_BAR_DECODE_OK" kernel/build/qemu-uefi-serial.log
