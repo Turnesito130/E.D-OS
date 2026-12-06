@@ -1,4 +1,4 @@
-# E.D-OS
+# Eden-OS
 
 Proyecto experimental para construir, por etapas, un sistema operativo y ecosistema tecnológico propios.
 
@@ -6,7 +6,7 @@ Proyecto experimental para construir, por etapas, un sistema operativo y ecosist
 
 - Escritorio web experimental en `index.html`, con gestor de ventanas múltiples en `js/window-manager.js`, búsqueda local y centro de notificaciones en `js/system-tools.js` (pendiente de pruebas reales).
 - Aplicación experimental de archivos locales en `apps/archivos.html`.
-- E.D. Freedom en `js/freedom.js`: búsquedas web, apertura directa de dominios, accesos rápidos a sitios conocidos y enlace alternativo si el navegador bloquea una ventana emergente. Los inicios de sesión ocurren en el sitio oficial dentro del navegador; no se almacenan contraseñas ni se evitan restricciones del dispositivo. Pendiente de pruebas reales.
+- Eden Freedom en `js/freedom.js`: búsquedas web, apertura directa de dominios, accesos rápidos a sitios conocidos y enlace alternativo si el navegador bloquea una ventana emergente. Los inicios de sesión ocurren en el sitio oficial dentro del navegador; no se almacenan contraseñas ni se evitan restricciones del dispositivo. Pendiente de pruebas reales.
 - Aplicación de preferencias locales en `apps/ajustes.html` (tema, tamaño de texto, movimiento y reloj).
 - Prueba WebRTC de conexión directa en `connect.html`; todavía no verificada entre dos dispositivos reales.
 
@@ -14,14 +14,14 @@ Proyecto experimental para construir, por etapas, un sistema operativo y ecosist
 
 ## Núcleo propio
 
-- [Arquitectura del núcleo E.D-OS](docs/ARQUITECTURA_NUCLEO_ED_OS.md)
+- [Arquitectura del núcleo Eden-OS](docs/ARQUITECTURA_NUCLEO_ED_OS.md)
 - [Código y pruebas del kernel](kernel/README.md)
 
-E.D-OS tendrá kernel propio y no dependerá del kernel Linux para arrancar ni funcionar. Para el primer prototipo se ha integrado Limine como cargador externo; Limine entrega el control al ELF del kernel E.D-OS, no sustituye al núcleo.
+Eden-OS tendrá kernel propio y no dependerá del kernel Linux para arrancar ni funcionar. Para el primer prototipo se ha integrado Limine como cargador externo; Limine entrega el control al ELF del kernel Eden-OS, no sustituye al núcleo.
 
 La última ejecución completa confirmada del kernel pasó en `arquitectura/0.1` (commit `ce041be4`): pruebas host, arranque BIOS/UEFI en QEMU, scheduler preemptivo ring 0, IPC bloqueante, VFS sobre RAMFS/EDFS, PCI con nueve BAR, ATA PIO con lectura/escritura y EDFS/VFS tras remontar un disco IDE virtual. Una prueba QMP también inyectó una tecla y confirmó su recepción por IRQ1 del teclado PS/2. Aún no hay ring 3, aislamiento de procesos, APIC/SMP, DMA/AHCI/NVMe ni soporte universal de hardware.
 
-## Backend de E.D. Ecosystem
+## Backend de Eden Ecosystem
 
 - Servicio experimental en `backend/`: cuentas, sesiones, inventario de dispositivos, emparejamiento temporal aprobado, sincronización versionada de registros JSON pequeños y controles de seguridad de cuenta (sesiones, cambio de contraseña e historial de eventos). La interfaz `apps/ecosystem.html` incorpora un panel de Seguridad y usuarios.
 - Instrucciones y rutas disponibles: [backend/README.md](backend/README.md).
