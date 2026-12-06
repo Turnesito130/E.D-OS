@@ -93,7 +93,8 @@ static void ring3_exit_callback(ed_u64 status, void *opaque){
 u64 kernel_syscall_entry(u64 number,u64 arg0,u64 arg1){
     return edos_syscall_dispatch(number,arg0,arg1,&ring3_syscall_context);
 }
-static int ring3_user_mode_test(edos_paging_space_t *space){
+/* Experimental Ring 3 path: intentionally not enabled in the boot sequence until its isolation and syscall return path are validated end-to-end. */
+static int __attribute__((unused)) ring3_user_mode_test(edos_paging_space_t *space){
     void *code_page=pmm_alloc_page();
     void *data_page=pmm_alloc_page();
     void *stack_page=pmm_alloc_page();
