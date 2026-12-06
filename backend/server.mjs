@@ -6,11 +6,19 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
 import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
+import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
 
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8787);
 const DATABASE_URL = process.env.DATABASE_URL;
 const TOKEN_TTL_HOURS = 12;
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
+const GOOGLE_REDIRECT_URI = process.env.GOOGLE_OAUTH_REDIRECT_URI;
+const EDEN_ID_APP_ORIGIN = process.env.EDEN_ID_APP_ORIGIN;
+const EDEN_ID_PUBLIC_URL = process.env.EDEN_ID_PUBLIC_URL;
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const EDEN_ID_FROM_EMAIL = process.env.EDEN_ID_FROM_EMAIL;
 const PAIRING_TTL_MINUTES = 5;
 const MAX_BODY_BYTES = 16 * 1024;
 const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined }) : null;
@@ -42,6 +50,23 @@ function send(res, status, data) {
     "referrer-policy": "no-referrer"
   });
   res.end(body);
+}
+
+function sendHtml(res, status, html) {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+  });
+  res.end(html);
+}
+
+function sendEdenPopup(res, targetOrigin, payload) {
+  const safePayload = JSON.stringify(payload).replace(/</g, "\\u003c");
+  const safeOrigin = JSON.stringify(targetOrigin);
+  return sendHtml(res, 200, `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Eden ID</title><body style="font:16px system-ui;padding:2rem;color:#252a32"><p id="status">Autenticación completada. Puedes cerrar esta ventana.</p><script>const payload=${safePayload};const target=${safeOrigin};if(window.opener&&!window.opener.closed){window.opener.postMessage(payload,target);document.getElementById('status').textContent='Listo. Volviendo a Eden…';setTimeout(()=>window.close(),700);}else{document.getElementById('status').textContent='Vuelve a la ventana de Eden para continuar.';}</script></body></html>`);
 }
 
 function readJson(req) {
@@ -142,6 +167,236 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { service: "ed-ecosystem-api", status: "ok", version: "0.1.0" });
     }
     if (!pool) return send(res, 503, { error: "Backend sin configurar: falta DATABASE_URL." });
+
+
+    // Eden ID: Google OIDC start. State, nonce and PKCE are one-use and short-lived.
+    if (req.method === "GET" && url.pathname === "/v1/auth/google/start") {
+      if (!rateLimit(req, res)) return;
+      if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_REDIRECT_URI ||
+          !EDEN_ID_APP_ORIGIN || !/^https:\/\//i.test(EDEN_ID_APP_ORIGIN)) {
+        return send(res, 503, { error: "Google para Eden ID aún no está configurado en el servidor." });
+      }
+      const state = randomOpaque(32);
+      const nonce = randomOpaque(32);
+      const pkce = createPkcePair();
+      await pool.query(
+        `INSERT INTO oidc_login_challenges
+          (state_hash, nonce_hash, code_verifier_hash, code_verifier, expires_at)
+         VALUES ($1, $2, $3, $4, now() + interval '10 minutes')`,
+        [sha256(state), sha256(nonce), sha256(pkce.verifier), pkce.verifier]
+      );
+      const destination = buildGoogleAuthorizationUrl({
+        clientId: GOOGLE_CLIENT_ID, redirectUri: GOOGLE_REDIRECT_URI,
+        state, nonce, codeChallenge: pkce.challenge
+      });
+      res.writeHead(302, { location: destination, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      return res.end();
+    }
+
+    // Google returns only to the configured HTTPS callback. Existing Google
+    // identities sign in; new identities receive a one-use Eden onboarding token.
+    if (req.method === "GET" && url.pathname === "/v1/auth/google/callback") {
+      if (!rateLimit(req, res)) return;
+      if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !GOOGLE_REDIRECT_URI || !EDEN_ID_APP_ORIGIN) {
+        return send(res, 503, { error: "Google para Eden ID no está configurado." });
+      }
+      try {
+        const state = url.searchParams.get("state") || "";
+        const code = url.searchParams.get("code") || "";
+        if (!/^[A-Za-z0-9_-]{40,100}$/.test(state) || !code || code.length > 4096 ||
+            url.searchParams.has("error")) throw new Error("Autenticación de Google cancelada o no válida.");
+        const client = await pool.connect();
+        let challenge;
+        try {
+          await client.query("BEGIN");
+          const found = await client.query(
+            `SELECT nonce_hash, code_verifier, code_verifier_hash
+               FROM oidc_login_challenges
+              WHERE state_hash = $1 AND consumed_at IS NULL AND expires_at > now()
+              FOR UPDATE`, [sha256(state)]
+          );
+          if (!found.rowCount) throw new Error("El intento de acceso ha caducado o ya se ha utilizado.");
+          challenge = found.rows[0];
+          if (!challenge.code_verifier || sha256(challenge.code_verifier) !== challenge.code_verifier_hash) {
+            throw new Error("La comprobación PKCE no es válida.");
+          }
+          await client.query("UPDATE oidc_login_challenges SET consumed_at = now() WHERE state_hash = $1", [sha256(state)]);
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        } finally { client.release(); }
+
+        const tokens = await exchangeGoogleAuthorizationCode({
+          code, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET,
+          redirectUri: GOOGLE_REDIRECT_URI, codeVerifier: challenge.code_verifier
+        });
+        const identity = await verifyGoogleIdToken(tokens.id_token, {
+          clientId: GOOGLE_CLIENT_ID, expectedNonceHash: challenge.nonce_hash
+        });
+
+        const db = await pool.connect();
+        try {
+          await db.query("BEGIN");
+          const linked = await db.query(
+            "SELECT a.id, a.email, a.status FROM external_identities e JOIN accounts a ON a.id=e.account_id WHERE e.issuer=$1 AND e.subject=$2 FOR UPDATE OF a",
+            [identity.issuer, identity.subject]
+          );
+          if (linked.rowCount) {
+            const account = linked.rows[0];
+            if (account.status !== "active") throw new Error("La cuenta Eden está suspendida.");
+            const session = await issueSession(db, account.id);
+            await db.query("UPDATE external_identities SET last_login_at=now(), email_at_link=$3, email_verified=true WHERE issuer=$1 AND subject=$2",
+              [identity.issuer, identity.subject, identity.email]);
+            await auditSecurityEvent(db, account.id, "auth.google.login", req);
+            await db.query("COMMIT");
+            return sendEdenPopup(res, EDEN_ID_APP_ORIGIN, {
+              type: "eden-auth-success", data: { account: { id: account.id, email: account.email }, session }
+            });
+          }
+
+          const existingEmail = await db.query("SELECT id FROM accounts WHERE lower(email)=lower($1)", [identity.email]);
+          if (existingEmail.rowCount) {
+            await db.query("ROLLBACK");
+            return sendEdenPopup(res, EDEN_ID_APP_ORIGIN, {
+              type: "eden-auth-error",
+              error: "Ese correo ya tiene una cuenta Eden. Inicia sesión con tu contraseña Eden antes de vincular Google."
+            });
+          }
+          const placeholderPassword = await hashPassword(randomOpaque(48));
+          const created = await db.query(
+            "INSERT INTO accounts (email, password_hash) VALUES ($1,$2) RETURNING id,email",
+            [identity.email, placeholderPassword]
+          );
+          await db.query(
+            "INSERT INTO external_identities (account_id,issuer,subject,email_at_link,email_verified) VALUES ($1,$2,$3,$4,true)",
+            [created.rows[0].id, identity.issuer, identity.subject, identity.email]
+          );
+          const onboardingToken = randomOpaque(32);
+          await db.query(
+            "INSERT INTO eden_onboarding_tokens (token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '20 minutes')",
+            [sha256(onboardingToken), created.rows[0].id]
+          );
+          await auditSecurityEvent(db, created.rows[0].id, "account.google.pending", req);
+          await db.query("COMMIT");
+          return sendEdenPopup(res, EDEN_ID_APP_ORIGIN, {
+            type: "eden-google-onboarding", onboardingToken, email: identity.email
+          });
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        } finally { db.release(); }
+      } catch (error) {
+        return sendEdenPopup(res, EDEN_ID_APP_ORIGIN, {
+          type: "eden-auth-error", error: error.message || "No se pudo completar el acceso con Google."
+        });
+      }
+    }
+
+    // Set an independent Eden password after Google has verified the email.
+    if (req.method === "POST" && url.pathname === "/v1/auth/google/complete") {
+      if (!rateLimit(req, res)) return;
+      const body = await readJson(req);
+      if (typeof body.onboardingToken !== "string" || body.onboardingToken.length < 40 ||
+          body.onboardingToken.length > 100 || typeof body.password !== "string" ||
+          body.password.length < 12 || body.password.length > 200) {
+        return send(res, 400, { error: "El token o la contraseña no son válidos. Usa entre 12 y 200 caracteres." });
+      }
+      const passwordHash = await hashPassword(body.password);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const pending = await client.query(
+          "SELECT account_id FROM eden_onboarding_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE",
+          [sha256(body.onboardingToken)]
+        );
+        if (!pending.rowCount) {
+          await client.query("ROLLBACK");
+          return send(res, 410, { error: "El alta ha caducado o ya se ha completado. Vuelve a iniciar con Google." });
+        }
+        const accountId = pending.rows[0].account_id;
+        await client.query("UPDATE accounts SET password_hash=$2 WHERE id=$1", [accountId, passwordHash]);
+        await client.query("UPDATE eden_onboarding_tokens SET consumed_at=now() WHERE token_hash=$1", [sha256(body.onboardingToken)]);
+        const session = await issueSession(client, accountId);
+        const account = await client.query("SELECT id,email FROM accounts WHERE id=$1", [accountId]);
+        await auditSecurityEvent(client, accountId, "account.eden_password.created", req);
+        await client.query("COMMIT");
+        return send(res, 201, { account: account.rows[0], session });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally { client.release(); }
+    }
+
+    // Password recovery is enabled only when the server has a transactional
+    // email provider configured. The API never reveals whether an email exists.
+    if (req.method === "POST" && url.pathname === "/v1/auth/password-reset/request") {
+      if (!rateLimit(req, res)) return;
+      if (!RESEND_API_KEY || !EDEN_ID_FROM_EMAIL || !EDEN_ID_PUBLIC_URL ||
+          !/^https:\/\//i.test(EDEN_ID_PUBLIC_URL)) {
+        return send(res, 503, { error: "La recuperación todavía no está habilitada: falta configurar el correo seguro del servidor." });
+      }
+      const body = await readJson(req);
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      if (!validEmail(email)) return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
+      const found = await pool.query("SELECT id FROM accounts WHERE lower(email)=lower($1) AND status='active'", [email]);
+      if (found.rowCount) {
+        const resetToken = randomOpaque(32);
+        await pool.query(
+          "INSERT INTO eden_password_reset_tokens (token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '30 minutes')",
+          [sha256(resetToken), found.rows[0].id]
+        );
+        const resetUrl = new URL("/reset-password", EDEN_ID_PUBLIC_URL);
+        resetUrl.searchParams.set("token", resetToken);
+        const mail = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { authorization: "Bearer " + RESEND_API_KEY, "content-type": "application/json" },
+          body: JSON.stringify({
+            from: EDEN_ID_FROM_EMAIL, to: [email], subject: "Recupera tu contraseña Eden ID",
+            text: "Has solicitado cambiar tu contraseña Eden ID. Este enlace caduca en 30 minutos y solo puede usarse una vez: " + resetUrl.toString() + "\\n\\nSi no lo has solicitado, ignora este correo."
+          }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!mail.ok) {
+          await pool.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [sha256(resetToken)]);
+          return send(res, 503, { error: "No se pudo enviar el correo de recuperación. Inténtalo más tarde." });
+        }
+      }
+      return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/auth/password-reset/complete") {
+      if (!rateLimit(req, res)) return;
+      const body = await readJson(req);
+      if (typeof body.token !== "string" || body.token.length < 40 || body.token.length > 100 ||
+          typeof body.password !== "string" || body.password.length < 12 || body.password.length > 200) {
+        return send(res, 400, { error: "Enlace o contraseña no válidos. Usa una contraseña de 12 a 200 caracteres." });
+      }
+      const passwordHash = await hashPassword(body.password);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const reset = await client.query(
+          "SELECT account_id FROM eden_password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE",
+          [sha256(body.token)]
+        );
+        if (!reset.rowCount) {
+          await client.query("ROLLBACK");
+          return send(res, 410, { error: "El enlace ha caducado o ya se ha utilizado." });
+        }
+        const accountId = reset.rows[0].account_id;
+        await client.query("UPDATE accounts SET password_hash=$2 WHERE id=$1", [accountId, passwordHash]);
+        await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [sha256(body.token)]);
+        await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE account_id=$1 AND consumed_at IS NULL", [accountId]);
+        await client.query("UPDATE sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", [accountId]);
+        await auditSecurityEvent(client, accountId, "auth.password.reset", req);
+        await client.query("COMMIT");
+        return send(res, 200, { success: true, message: "Contraseña actualizada. Ya puedes iniciar sesión con Eden ID." });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally { client.release(); }
+    }
 
     if (req.method === "POST" && ["/v1/auth/register", "/v1/auth/login"].includes(url.pathname)) {
       if (!rateLimit(req, res)) return;
