@@ -139,6 +139,7 @@ static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     ring3_write_seen=0;ring3_exit_status=~0ULL;
     ring3_syscall_context.user_start=RING3_CODE_VA;
     ring3_syscall_context.user_end=RING3_DATA_VA+4096ULL;
+    ring3_syscall_context.address_space=&process_space;
     ring3_syscall_context.pid=42ULL;
     ring3_syscall_context.scheduler=(edos_scheduler_t*)0;
     ring3_syscall_context.write=ring3_write_callback;
