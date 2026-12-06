@@ -4,13 +4,16 @@
 #include "context.h"
 
 static edos_scheduler_t ipc_scheduler;
-static edos_ipc_endpoint_t ipc_endpoint;\nstatic edos_ipc_endpoint_t dead_endpoint, missing_endpoint;\nstatic ed_u64 dead_id;
+static edos_ipc_endpoint_t ipc_endpoint;
+static edos_ipc_endpoint_t dead_endpoint, missing_endpoint;
+static ed_u64 dead_id;
 static edos_cpu_context_t ipc_main_context;
 static ed_u64 receiver_id, sender_id;
 static unsigned char receiver_stack[4096] __attribute__((aligned(16)));
 static unsigned char sender_stack[4096] __attribute__((aligned(16)));
 static volatile int ipc_stage;
-static void ipc_return_trap(void) { for (;;) {} }\nstatic void ipc_dead_task(void) {}
+static void ipc_return_trap(void) { for (;;) {} }
+static void ipc_dead_task(void) {}
 
 static void ipc_receiver_task(void) {
     edos_ipc_message_t message;
