@@ -47,3 +47,13 @@ test("app IDs use a strict lowercase allowlist", () => {
   assert.equal(validAppId("../admin"), false);
   assert.equal(validAppId(""), false);
 });
+
+
+test("password helpers enforce input bounds before running scrypt", async () => {
+  await assert.rejects(() => hashPassword("short"), TypeError);
+  await assert.rejects(() => hashPassword("x".repeat(201)), TypeError);
+  await assert.rejects(() => hashPassword("a sufficiently long password", "bad-salt"), TypeError);
+  assert.equal(await verifyPassword(null, "scrypt:bad:bad"), false);
+  assert.equal(await verifyPassword("x".repeat(201), "scrypt:bad:bad"), false);
+  assert.equal(await verifyPassword("valid long password", null), false);
+});
