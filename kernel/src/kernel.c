@@ -184,6 +184,11 @@ static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     return 1;
 }
 
+static void scheduler_load_cr3(ed_u64 root_physical, void *opaque) {
+    (void)opaque;
+    __asm__ volatile("mov %0, %%cr3" :: "r"(root_physical) : "memory");
+}
+
 static void preempt_task_returned(void){for(;;)__asm__ volatile("cli; hlt");}
 static void preempt_task_a_entry(void){preempt_a_started=1;for(;;)++preempt_a_runs;}
 static void preempt_task_b_entry(void){preempt_b_started=1;for(;;)++preempt_b_runs;}
@@ -412,6 +417,13 @@ if(keyboard_ready){
 boot_fault_address=live_va;
 __asm__ volatile("cli" ::: "memory");
 edos_scheduler_init(&preempt_scheduler);
+u64 scheduler_kernel_cr3=0;
+__asm__ volatile("mov %%cr3, %0" : "=r"(scheduler_kernel_cr3));
+if(!edos_scheduler_configure_address_spaces(&preempt_scheduler,
+        scheduler_kernel_cr3, scheduler_load_cr3, (void*)0)){
+    serial("SCHEDULER_ADDRESS_SPACE_CONFIG_ERROR\\n");
+    for(;;)__asm__ volatile("cli; hlt");
+}
 preempt_task_a=edos_task_create(&preempt_scheduler,preempt_task_a_entry,preempt_stack_a);
 preempt_task_b=edos_task_create(&preempt_scheduler,preempt_task_b_entry,preempt_stack_b);
 preempt_task_monitor=edos_task_create(&preempt_scheduler,preempt_monitor_entry,preempt_stack_monitor);
