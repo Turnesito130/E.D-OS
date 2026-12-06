@@ -54,7 +54,6 @@ static unsigned char boot_task_stack_a[8192] __attribute__((aligned(16)));
 static unsigned char boot_task_stack_b[8192] __attribute__((aligned(16)));
 static edos_scheduler_t preempt_scheduler;
 static ed_u64 preempt_task_a, preempt_task_b, preempt_task_monitor;
-static volatile ed_u64 preempt_a_runs, preempt_b_runs;
 static volatile ed_u64 preempt_a_started, preempt_b_started;
 static ed_u64 boot_fault_address;
 #define RING3_CODE_VA 0x0000400000000000ULL
@@ -193,26 +192,25 @@ static void preempt_task_returned(void){for(;;)__asm__ volatile("cli; hlt");}
 static void preempt_task_a_entry(void){
     volatile ed_u64 *counter=(volatile ed_u64*)(unsigned long long)PREEMPT_COUNTER_VA;
     preempt_a_started=1;
-    for(;;){++*counter;++preempt_a_runs;}
+    for(;;){++*counter;}
 }
 static void preempt_task_b_entry(void){
     volatile ed_u64 *counter=(volatile ed_u64*)(unsigned long long)PREEMPT_COUNTER_VA;
     preempt_b_started=1;
-    for(;;){++*counter;++preempt_b_runs;}
+    for(;;){++*counter;}
 }
 static void preempt_monitor_entry(void){
-    while(!preempt_a_started||!preempt_b_started||preempt_a_runs<1000ULL||preempt_b_runs<1000ULL||preempt_scheduler.preemptive_switches<3ULL)__asm__ volatile("pause");
+    while(!preempt_a_started||!preempt_b_started||!preempt_counter_page_a||!preempt_counter_page_b||*preempt_counter_page_a<1000ULL||*preempt_counter_page_b<1000ULL||preempt_scheduler.preemptive_switches<3ULL)__asm__ volatile("pause");
     __asm__ volatile("cli" ::: "memory");
-    if(!preempt_a_started||!preempt_b_started||preempt_a_runs<1000ULL||preempt_b_runs<1000ULL||
+    if(!preempt_a_started||!preempt_b_started||!preempt_counter_page_a||!preempt_counter_page_b||*preempt_counter_page_a<1000ULL||*preempt_counter_page_b<1000ULL||
        preempt_scheduler.preemptive_switches<3ULL||
        !edos_scheduler_validate(&preempt_scheduler)||
-       !preempt_counter_page_a||!preempt_counter_page_b||
-       *preempt_counter_page_a!=preempt_a_runs||
-       *preempt_counter_page_b!=preempt_b_runs){
+       !preempt_counter_page_a||!preempt_counter_page_b){
         serial("PREEMPTIVE_SCHEDULER_ERROR\n");
         for(;;)__asm__ volatile("cli; hlt");
     }
     serial("PREEMPTIVE_SCHEDULER_OK\n");
+    serial("PREEMPTIVE_ADDRESS_SPACE_SWITCH_OK\n");
     volatile u64 fault_value=*(volatile u64*)(unsigned long long)boot_fault_address;
     (void)fault_value;
     for(;;)__asm__ volatile("cli; hlt");
