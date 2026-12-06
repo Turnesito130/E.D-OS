@@ -346,7 +346,7 @@ const server = createServer(async (req, res) => {
           "INSERT INTO eden_password_reset_tokens (token_hash,account_id,expires_at) VALUES ($1,$2,now()+interval '30 minutes')",
           [sha256(resetToken), found.rows[0].id]
         );
-        const resetUrl = new URL(EDEN_ID_PUBLIC_URL.replace(/\\/+$/, "") + "/apps/reset-password.html");
+        const resetUrl = new URL(EDEN_ID_PUBLIC_URL.replace(/\/+$/, "") + "/apps/reset-password.html");
         resetUrl.searchParams.set("token", resetToken);
         const mail = await fetch("https://api.resend.com/emails", {
           method: "POST",
