@@ -23,6 +23,9 @@ const PAIRING_TTL_MINUTES = 5;
 const MAX_BODY_BYTES = 16 * 1024;
 const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined }) : null;
 const rateLimiter = createRateLimiter({ limit: 20, windowMs: 60_000, maxEntries: 5_000 });
+// Additional protection for password registration/login attempts. This in-memory
+// limiter is per process; production deployments need a shared store across instances.
+const authRateLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxEntries: 5_000 });
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean));
 const CLOUD_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const CLOUD_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
@@ -87,14 +90,16 @@ function readJson(req) {
   });
 }
 
-function rateLimit(req, res) {
-  const result = rateLimiter.consume(req.socket.remoteAddress || "unknown");
+function rateLimit(req, res, limiter = rateLimiter) {
+  const result = limiter.consume(req.socket.remoteAddress || "unknown");
   if (result.allowed) return true;
   if (result.reason === "capacity") {
-    send(res, 503, { error: "Protección temporalmente saturada. Inténtalo de nuevo en un minuto." });
+    send(res, 503, { error: "Protección temporalmente saturada. Inténtalo de nuevo más tarde." });
     return false;
   }
-  send(res, 429, { error: "Demasiados intentos. Espera un minuto." });
+  const retryAfterSeconds = Math.max(1, Math.ceil((result.retryAfterMs || 60_000) / 1000));
+  res.setHeader("retry-after", String(retryAfterSeconds));
+  send(res, 429, { error: "Demasiados intentos. Espera antes de volver a intentarlo." });
   return false;
 }
 
@@ -400,7 +405,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && ["/v1/auth/register", "/v1/auth/login"].includes(url.pathname)) {
-      if (!rateLimit(req, res)) return;
+      if (!rateLimit(req, res, authRateLimiter) || !rateLimit(req, res)) return;
       const body = await readJson(req);
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       const password = body.password;
