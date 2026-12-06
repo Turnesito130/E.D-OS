@@ -25,6 +25,10 @@ int main(void) {
     assert(edos_vfs_open(&vfs, "/../secret", EDOS_VFS_READ) == -1);
     assert(edos_vfs_open(&vfs, "/dir/file", EDOS_VFS_READ) == -1);
     assert(edos_vfs_open(&vfs, "relative", EDOS_VFS_READ) == -1);
+    char overlong_path[EDOS_RAMFS_NAME_MAX+2U];
+    overlong_path[0]=47;
+    for (unsigned int i=1;i<sizeof(overlong_path);++i) overlong_path[i]=120;
+    assert(edos_vfs_open(&vfs, overlong_path, EDOS_VFS_READ) == -1);
     assert(edos_vfs_close(&vfs, fd));
     assert(!edos_vfs_read(&vfs, fd, out, sizeof(out)));
     int read_only = edos_vfs_open(&vfs, "/notes.txt", EDOS_VFS_READ);
