@@ -260,7 +260,7 @@ const server = createServer(async (req, res) => {
             await db.query("ROLLBACK");
             return sendEdenPopup(res, EDEN_ID_APP_ORIGIN, {
               type: "eden-auth-error",
-              error: "Ese correo ya tiene una cuenta Eden. Inicia sesión con tu contraseña Eden antes de vincular Google."
+              error: "Ese correo ya tiene una cuenta Eden. Inicia sesión con tu contraseña Eden; la vinculación de Google para cuentas antiguas aún no está disponible."
             });
           }
           const placeholderPassword = await hashPassword(randomOpaque(48));
