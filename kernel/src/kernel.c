@@ -190,14 +190,25 @@ static void scheduler_load_cr3(ed_u64 root_physical, void *opaque) {
 }
 
 static void preempt_task_returned(void){for(;;)__asm__ volatile("cli; hlt");}
-static void preempt_task_a_entry(void){preempt_a_started=1;for(;;)++preempt_a_runs;}
-static void preempt_task_b_entry(void){preempt_b_started=1;for(;;)++preempt_b_runs;}
+static void preempt_task_a_entry(void){
+    volatile ed_u64 *counter=(volatile ed_u64*)(unsigned long long)PREEMPT_COUNTER_VA;
+    preempt_a_started=1;
+    for(;;){++*counter;++preempt_a_runs;}
+}
+static void preempt_task_b_entry(void){
+    volatile ed_u64 *counter=(volatile ed_u64*)(unsigned long long)PREEMPT_COUNTER_VA;
+    preempt_b_started=1;
+    for(;;){++*counter;++preempt_b_runs;}
+}
 static void preempt_monitor_entry(void){
     while(!preempt_a_started||!preempt_b_started||preempt_a_runs<1000ULL||preempt_b_runs<1000ULL||preempt_scheduler.preemptive_switches<3ULL)__asm__ volatile("pause");
     __asm__ volatile("cli" ::: "memory");
     if(!preempt_a_started||!preempt_b_started||preempt_a_runs<1000ULL||preempt_b_runs<1000ULL||
        preempt_scheduler.preemptive_switches<3ULL||
-       !edos_scheduler_validate(&preempt_scheduler)){
+       !edos_scheduler_validate(&preempt_scheduler)||
+       !preempt_counter_page_a||!preempt_counter_page_b||
+       *preempt_counter_page_a!=preempt_a_runs||
+       *preempt_counter_page_b!=preempt_b_runs){
         serial("PREEMPTIVE_SCHEDULER_ERROR\n");
         for(;;)__asm__ volatile("cli; hlt");
     }
@@ -424,10 +435,33 @@ if(!edos_scheduler_configure_address_spaces(&preempt_scheduler,
     serial("SCHEDULER_ADDRESS_SPACE_CONFIG_ERROR\\n");
     for(;;)__asm__ volatile("cli; hlt");
 }
+void *counter_page_a=pmm_alloc_page();
+void *counter_page_b=pmm_alloc_page();
+if(!counter_page_a||!counter_page_b){
+    serial("PREEMPT_ADDRESS_SPACE_ALLOC_ERROR\\n");
+    for(;;)__asm__ volatile("cli; hlt");
+}
+preempt_counter_page_a=(volatile ed_u64*)counter_page_a;
+preempt_counter_page_b=(volatile ed_u64*)counter_page_b;
+*preempt_counter_page_a=0;
+*preempt_counter_page_b=0;
+u64 counter_pa_a=(u64)(unsigned long long)counter_page_a-memory_hhdm_offset();
+u64 counter_pa_b=(u64)(unsigned long long)counter_page_b-memory_hhdm_offset();
+if(!edos_paging_clone_kernel(&preempt_space_a,&active_space)||
+   !edos_paging_clone_kernel(&preempt_space_b,&active_space)||
+   !edos_paging_map_4k(&preempt_space_a,PREEMPT_COUNTER_VA,counter_pa_a,
+       EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER)||
+   !edos_paging_map_4k(&preempt_space_b,PREEMPT_COUNTER_VA,counter_pa_b,
+       EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER)){
+    serial("PREEMPT_ADDRESS_SPACE_MAP_ERROR\\n");
+    for(;;)__asm__ volatile("cli; hlt");
+}
 preempt_task_a=edos_task_create(&preempt_scheduler,preempt_task_a_entry,preempt_stack_a);
 preempt_task_b=edos_task_create(&preempt_scheduler,preempt_task_b_entry,preempt_stack_b);
 preempt_task_monitor=edos_task_create(&preempt_scheduler,preempt_monitor_entry,preempt_stack_monitor);
 if(!preempt_task_a||!preempt_task_b||!preempt_task_monitor||
+   !edos_task_set_address_space(&preempt_scheduler,preempt_task_a,preempt_space_a.root_physical)||
+   !edos_task_set_address_space(&preempt_scheduler,preempt_task_b,preempt_space_b.root_physical)||
    !edos_task_prepare_interrupt_context(&preempt_scheduler,preempt_task_a,preempt_stack_a,sizeof(preempt_stack_a),preempt_task_returned)||
    !edos_task_prepare_interrupt_context(&preempt_scheduler,preempt_task_b,preempt_stack_b,sizeof(preempt_stack_b),preempt_task_returned)||
    !edos_task_prepare_interrupt_context(&preempt_scheduler,preempt_task_monitor,preempt_stack_monitor,sizeof(preempt_stack_monitor),preempt_task_returned)||
