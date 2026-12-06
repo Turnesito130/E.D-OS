@@ -29,6 +29,18 @@ int main(void) {
     assert(!edos_paging_map_4k(&space, 0x0000800000000000ULL, 0x3000, EDOS_PAGE_PRESENT));
     assert(!edos_paging_map_4k(&space, va + 1, 0x3000, EDOS_PAGE_PRESENT));
     assert(!edos_paging_map_4k(&space, va + 0x1000, 0x3000, 0));
+    /* Ring 3 must never receive a mapping in the kernel high half. */
+    unsigned int pages_before_rejected_user_map = allocated;
+    assert(!edos_paging_map_4k(&space, 0xffff800000002000ULL, 0xa000,
+                               EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
+    assert(allocated == pages_before_rejected_user_map);
+    /* A lower-half user mapping remains valid and reports the USER leaf bit. */
+    const ed_u64 user_va = 0x0000000040000000ULL;
+    assert(edos_paging_map_4k(&space, user_va, 0xb000,
+                              EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
+    assert(edos_paging_translate(&space, user_va, &translated, &flags));
+    assert(translated == 0xb000 && (flags & EDOS_PAGE_USER));
+    assert(edos_paging_unmap_4k(&space, user_va, &unmapped));
     assert(edos_paging_unmap_4k(&space, va, &unmapped));
     assert(unmapped == 0x9000);
     assert(!edos_paging_translate(&space, va, &translated, 0));
