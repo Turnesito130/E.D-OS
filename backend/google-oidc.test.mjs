@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { buildGoogleAuthorizationUrl, createPkcePair, randomOpaque, sha256 } from "./google-oidc.mjs";
+import { buildGoogleAuthorizationUrl, createPkcePair, randomOpaque, sha256, verifyGoogleIdToken } from "./google-oidc.mjs";
 
 test("Google authorization URL requests OIDC identity and PKCE S256", () => {
   const url = new URL(buildGoogleAuthorizationUrl({
@@ -35,4 +35,31 @@ test("PKCE pair binds a random verifier to an S256 challenge", () => {
 test("SHA-256 helper returns a stable known lowercase digest", () => {
   assert.equal(sha256("eden"), "e24ef8f938288781086e27a9433a4d0472a1dbaac31cfe54be2c3525fa30cb2e");
   assert.match(sha256("eden"), /^[a-f0-9]{64}$/);
+});
+
+test("Google ID token validator rejects oversized tokens before parsing or network access", async () => {
+  await assert.rejects(
+    verifyGoogleIdToken("x".repeat(12001), { clientId: "test-client", expectedNonce: "nonce" }),
+    /ID token no válido/
+  );
+});
+
+test("Google ID token validator rejects non-RS256 algorithms before fetching signing keys", async () => {
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const token = [
+    encode({ alg: "HS256", kid: "untrusted-key" }),
+    encode({ nonce: "nonce", aud: "test-client" }),
+    "signature"
+  ].join(".");
+  await assert.rejects(
+    verifyGoogleIdToken(token, { clientId: "test-client", expectedNonce: "nonce" }),
+    /Algoritmo de ID token no permitido/
+  );
+});
+
+test("Google ID token validator rejects tokens without exactly three segments", async () => {
+  await assert.rejects(
+    verifyGoogleIdToken("not-a-jwt", { clientId: "test-client", expectedNonce: "nonce" }),
+    /ID token mal formado/
+  );
 });
