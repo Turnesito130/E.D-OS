@@ -9,6 +9,10 @@ const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 
 export const sha256 = value => createHash("sha256").update(value).digest("hex");
 export const randomOpaque = (bytes = 32) => randomBytes(bytes).toString("base64url");
+export function createPkcePair() {
+  const verifier = randomOpaque(48);
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+}
 
 function decodePart(part) {
   return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
