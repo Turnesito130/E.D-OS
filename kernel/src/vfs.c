@@ -7,7 +7,7 @@ static int copy_path_name(const char *path, char *name) {
     if (!path || !name || path[0] != '/') return 0;
     ed_u64 i = 1;
     if (!path[i] || path[i] == '/' || path[i] == '.' || path[i] == '\\') return 0;
-    while (path[i] && i <= EDOS_RAMFS_NAME_MAX) {
+    while (i <= EDOS_RAMFS_NAME_MAX && path[i]) {
         if (path[i] == '/' || path[i] == '\\') return 0;
         name[i - 1U] = path[i];
         ++i;
