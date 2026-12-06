@@ -179,6 +179,43 @@ int edos_paging_translate(const edos_paging_space_t *space,
     return 1;
 }
 
+
+int edos_paging_validate_user_range(const edos_paging_space_t *space,
+                                    ed_u64 start, ed_u64 length) {
+    const ed_u64 user_limit = 0x0000800000000000ULL;
+    if (!space || !space->initialized) return 0;
+    if (length == 0) return 1;
+    if (start >= user_limit || length > user_limit - start) return 0;
+    ed_u64 last = start + length - 1ULL;
+    ed_u64 page = start & ~(PAGE_SIZE - 1ULL);
+    ed_u64 last_page = last & ~(PAGE_SIZE - 1ULL);
+    ed_u64 *root = space->phys_to_virt(space->root_physical, space->opaque);
+    if (!root) return 0;
+    for (;;) {
+        ed_u64 *table = root;
+        const unsigned int indexes[4] = {
+            (unsigned int)((page >> 39) & 0x1ffULL),
+            (unsigned int)((page >> 30) & 0x1ffULL),
+            (unsigned int)((page >> 21) & 0x1ffULL),
+            (unsigned int)((page >> 12) & 0x1ffULL)
+        };
+        for (unsigned int level = 0; level < 3; ++level) {
+            ed_u64 entry = table[indexes[level]];
+            if ((entry & (EDOS_PAGE_PRESENT | EDOS_PAGE_USER)) !=
+                (EDOS_PAGE_PRESENT | EDOS_PAGE_USER) || (entry & PAGE_HUGE))
+                return 0;
+            table = table_pointer(space, entry);
+            if (!table) return 0;
+        }
+        ed_u64 leaf = table[indexes[3]];
+        if ((leaf & (EDOS_PAGE_PRESENT | EDOS_PAGE_USER)) !=
+            (EDOS_PAGE_PRESENT | EDOS_PAGE_USER))
+            return 0;
+        if (page == last_page) return 1;
+        page += PAGE_SIZE;
+    }
+}
+
 int edos_paging_unmap_4k(edos_paging_space_t *space, ed_u64 va,
                          ed_u64 *physical_out) {
     if (!space || !space->initialized || !canonical_address(va) ||
