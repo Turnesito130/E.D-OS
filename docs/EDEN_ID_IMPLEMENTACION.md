@@ -106,4 +106,4 @@ Google y correo no quedan habilitados hasta que el operador configure esos secre
 
 ### Estado de verificación
 
-La integración backend se ha validado en GitHub Actions: `npm run check` y `npm test` finalizaron correctamente en el commit `358c9404aa659db6ee5a80782f6be0cf487906b0`. Esto valida sintaxis y pruebas automatizadas del backend, no el flujo OAuth real. Todavía faltan pruebas con PostgreSQL de una instancia desplegada, prueba completa en navegador, configuración real de Google/Resend y despliegue. No debe utilizarse con cuentas reales hasta completar esas comprobaciones.
+La integración backend se ha validado en GitHub Actions: `npm run check` y `npm test` finalizaron correctamente en el commit más reciente de backend `ce92075aa9d9e5881a78677e45cbce992421ff8e` (ejecución 101). Esto valida sintaxis y pruebas automatizadas del backend, no el flujo OAuth real. Todavía faltan pruebas con PostgreSQL de una instancia desplegada, prueba completa en navegador, configuración real de Google/Resend y despliegue. No debe utilizarse con cuentas reales hasta completar esas comprobaciones.
