@@ -1,52 +1,56 @@
-# Evaluación de migración del kernel de E.D-OS a Linux
+# Plan de reutilización de componentes Linux para E.D-OS
 
-## Decisión de arquitectura
+## Objetivo acordado
 
-Se autoriza evaluar Linux como base del kernel para acelerar E.D-OS. La meta pasa a ser un sistema operativo E.D-OS construido sobre un kernel Linux adaptado, manteniendo la identidad del producto en el espacio de usuario: escritorio, aplicaciones, servicios, configuración, experiencia de usuario y ecosistema E.D. Cloud.
+E.D-OS debe aspirar a un kernel de nivel profesional. Podemos aprovechar código abierto de Linux para ahorrar trabajo, pero E.D-OS debe arrancar con su propio kernel independiente, no con el kernel Linux.
 
-Esto significa que el kernel dejaría de ser íntegramente propio. No se debe presentar el resultado como un kernel escrito desde cero por E.D-OS.
+Por tanto, el objetivo NO es sustituir el kernel E.D-OS por Linux. El objetivo es estudiar, seleccionar, portar y probar componentes concretos de Linux dentro de la arquitectura E.D-OS.
 
-## Reglas de seguridad del cambio
+## Referencia fijada
 
-- No modificar `main`.
-- No borrar ni sobrescribir el kernel experimental propio existente.
-- Mantener esta migración en una rama separada hasta que arranque y supere pruebas.
-- No mezclar fuentes de Linux con el kernel actual como si fueran módulos intercambiables: primero crear una ruta de arranque/build independiente para Linux.
-- Fijar una versión estable/LTS concreta y registrar el commit exacto; no seguir automáticamente una rama móvil.
-- Conservar avisos de copyright, archivos de licencia y etiquetas SPDX originales.
-- Revisar la licencia de cada componente importado. El kernel Linux se distribuye bajo GPL-2.0-only con la excepción de syscall indicada por el proyecto; las obligaciones de redistribución del kernel y sus modificaciones deben cumplirse. El software de espacio de usuario que solo usa la interfaz de llamadas al sistema no queda automáticamente bajo GPL por ese mero hecho.
+- Árbol de referencia: Linux stable.
+- Versión fijada para evaluación: **v6.18.67**, versión LTS publicada el 6 de diciembre de 2026.
+- Repositorio oficial: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+- Arquitectura de referencia: x86-64.
+- Licencia del kernel: GPL-2.0-only con la excepción de syscall indicada por el proyecto. Cada archivo importado debe conservar sus avisos y SPDX y sus dependencias deben revisarse.
 
-## Plan por etapas
+## Trabajo automatizado añadido
 
-1. **Inventario y viabilidad**
-   - Auditar árbol del repositorio, cargador Limine, scripts de ISO, CI y objetivo x86-64.
-   - Confirmar que el entorno de build puede descargar/preparar el código fuente Linux y compilarlo de forma reproducible.
-   - Elegir versión estable/LTS y configuración mínima para QEMU.
+El workflow `.github/workflows/linux-component-reference.yml`:
+1. Compila el ELF del kernel independiente que ya tiene E.D-OS.
+2. Descarga una revisión fijada de Linux v6.18.67.
+3. Configura y compila una imagen Linux x86-64 de referencia.
+4. Guarda el commit exacto, configuración, imagen y avisos de licencia como artefactos.
 
-2. **Prototipo aislado**
-   - Añadir Linux como fuente externa/versionada, sin eliminar el kernel propio.
-   - Crear configuración x86-64 mínima y compilar un kernel Linux.
-   - Arrancar primero en QEMU con initramfs mínimo y consola serie.
-   - Registrar logs y criterios de éxito.
+La compilación Linux sirve como referencia de código y herramienta de comparación. **No convierte Linux en el kernel de arranque de E.D-OS.**
 
-3. **Integración E.D-OS**
-   - Preparar un initramfs/raíz de usuario para iniciar los servicios y la interfaz E.D-OS.
-   - Portar o sustituir servicios de bajo nivel solo cuando exista una interfaz clara.
-   - Definir estrategia de drivers, almacenamiento, actualizaciones y recuperación.
+## Orden de evaluación de componentes
 
-4. **Pruebas y decisión**
-   - CI: compilación reproducible, arranque QEMU, memoria, almacenamiento, entrada y apagado/reinicio.
-   - Revisar seguridad, configuración y licencias.
-   - Solo después decidir si Linux pasa a ser la base principal. El kernel propio queda archivado como experimento y referencia, no se elimina.
+No se importará ningún subsistema grande sin estudiar primero sus dependencias y su modelo de concurrencia.
+
+1. Bibliotecas autocontenidas y algoritmos con pruebas vectoriales: CRC, hash y compresión.
+2. Primitivas de sincronización y atomics solo después de definir el modelo de interrupciones/SMP de E.D-OS.
+3. Drivers pequeños solo cuando exista una API de buses, DMA, interrupciones y recursos compatible.
+4. Memoria virtual, scheduler y VFS: estudiar diseños y algoritmos; no copiar archivos centrales de Linux sin portar primero sus contratos y dependencias.
+
+## Criterios para aceptar una importación
+
+- Fuente exacta y commit/tag upstream registrados.
+- Licencia SPDX y copyright conservados.
+- Dependencias identificadas; sin stubs engañosos.
+- Adaptación aislada en `kernel/third_party/linux/` o una carpeta claramente identificada.
+- Pruebas unitarias, de integración y regresión del arranque E.D-OS.
+- Revisión de seguridad antes de activar el componente por defecto.
 
 ## Estado
 
-- Rama de evaluación creada desde `arquitectura/0.1`.
-- Aún no se ha importado ni compilado el código fuente de Linux.
-- No hay todavía un arranque Linux de E.D-OS confirmado.
-- El PR anterior del kernel propio no se debe fusionar automáticamente; se revisará por separado para evitar mantener dos rutas incompatibles por accidente.
+- Rama de evaluación: `kernel/linux-base-evaluation`.
+- Plan de reutilización documentado.
+- Workflow de compilación independiente E.D-OS + Linux de referencia añadido.
+- Pendiente: resultado de CI y primera importación real de un componente. No afirmar todavía que Linux haya mejorado el kernel E.D-OS ni que exista un 10/10.
 
-## Referencias oficiales
+## Fuentes oficiales
 
-- Reglas de licencia del kernel Linux: https://www.kernel.org/doc/html/latest/process/license-rules.html
-- Introducción y licencia del kernel Linux: https://www.kernel.org/doc/html/latest/process/1.Intro.html
+- Versiones y ramas activas: https://www.kernel.org/releases.html
+- Reglas de licencia: https://www.kernel.org/doc/html/latest/process/license-rules.html
+- Guía oficial de compilación: https://www.kernel.org/doc/html/latest/admin-guide/quickly-build-trimmed-linux.html
