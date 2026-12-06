@@ -13,6 +13,13 @@ static ed_u64 run_a, run_b;
 static unsigned char run_stack_a[4096] __attribute__((aligned(16)));
 static unsigned char run_stack_b[4096] __attribute__((aligned(16)));
 static volatile int run_stage;
+static ed_u64 observed_root;
+static unsigned int address_space_loads;
+static void mock_load_address_space(ed_u64 root, void *opaque) {
+    (void)opaque;
+    observed_root = root;
+    ++address_space_loads;
+}
 
 static void cooperative_a(void) {
     run_stage = 1;
@@ -85,6 +92,11 @@ int main(void) {
     ed_u64 pb = edos_task_create(&preempt, task_b, irq_stack_b);
     ed_u64 pc = edos_task_create(&preempt, task_a, irq_stack_c);
     assert(pa && pb && pc);
+    assert(edos_scheduler_configure_address_spaces(&preempt, 0x1000ULL,
+        mock_load_address_space, 0));
+    assert(edos_task_set_address_space(&preempt, pb, 0x5000ULL));
+    assert(edos_task_set_address_space(&preempt, pc, 0x9000ULL));
+    assert(!edos_task_set_address_space(&preempt, pa, 0x5001ULL));
     void *initial_a = edos_task_prepare_interrupt_context(&preempt, pa, irq_stack_a,
                                                            sizeof(irq_stack_a), task_returned);
     void *initial_b = edos_task_prepare_interrupt_context(&preempt, pb, irq_stack_b,
@@ -103,15 +115,19 @@ int main(void) {
     assert(edos_scheduler_validate(&preempt));
     assert(edos_scheduler_start_interrupt(&preempt, pa) == initial_a);
     assert(preempt.current_id == pa);
+    assert(observed_root == 0x1000ULL && address_space_loads == 1U);
     assert(edos_scheduler_timer_switch(saved_frame_a) == initial_b);
     assert(preempt.tasks[0].interrupt_frame == saved_frame_a);
     assert(preempt.current_id == pb);
+    assert(observed_root == 0x5000ULL && address_space_loads == 2U);
     assert(edos_scheduler_timer_switch(saved_frame_b) == initial_c);
     assert(preempt.tasks[1].interrupt_frame == saved_frame_b);
     assert(preempt.current_id == pc);
+    assert(observed_root == 0x9000ULL && address_space_loads == 3U);
     assert(edos_scheduler_timer_switch(saved_frame_c) == saved_frame_a);
     assert(preempt.tasks[2].interrupt_frame == saved_frame_c);
     assert(preempt.current_id == pa);
+    assert(observed_root == 0x1000ULL && address_space_loads == 4U);
     assert(preempt.preemptive_switches == 3U);
     assert(edos_scheduler_validate(&preempt));
 

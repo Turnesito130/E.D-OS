@@ -1,6 +1,34 @@
 #include "scheduler.h"
 
 static edos_scheduler_t *active_interrupt_scheduler;
+static edos_task_t *find_task(edos_scheduler_t *s, ed_u64 id);
+
+static void load_task_address_space(edos_scheduler_t *s, const edos_task_t *task) {
+    if (!s || !task || !s->load_address_space) return;
+    ed_u64 root = task->address_space_root
+        ? task->address_space_root : s->kernel_address_space_root;
+    s->load_address_space(root, s->address_space_opaque);
+}
+
+int edos_scheduler_configure_address_spaces(edos_scheduler_t *s,
+    ed_u64 kernel_root, edos_address_space_load_fn loader, void *opaque) {
+    if (!s || !s->initialized || !kernel_root || (kernel_root & 0xfffULL) || !loader)
+        return 0;
+    s->kernel_address_space_root = kernel_root;
+    s->load_address_space = loader;
+    s->address_space_opaque = opaque;
+    return 1;
+}
+
+int edos_task_set_address_space(edos_scheduler_t *s, ed_u64 task_id,
+    ed_u64 root_physical) {
+    if (!s || !s->initialized || !task_id || !root_physical ||
+        (root_physical & 0xfffULL)) return 0;
+    edos_task_t *task = find_task(s, task_id);
+    if (!task || task->state != EDOS_TASK_READY) return 0;
+    task->address_space_root = root_physical;
+    return 1;
+}
 
 static edos_task_t *find_task(edos_scheduler_t *s, ed_u64 id) {
     if (!s || !id) return (edos_task_t *)0;
@@ -15,6 +43,7 @@ void edos_scheduler_init(edos_scheduler_t *s) {
     if (active_interrupt_scheduler == s) active_interrupt_scheduler = (edos_scheduler_t *)0;
     for (unsigned int i = 0; i < EDOS_SCHEDULER_MAX_TASKS; ++i) {
         s->tasks[i].id = 0;
+        s->tasks[i].address_space_root = 0;
         s->tasks[i].state = EDOS_TASK_UNUSED;
         s->tasks[i].entry = (void (*)(void))0;
         s->tasks[i].stack = (void *)0;
@@ -26,6 +55,9 @@ void edos_scheduler_init(edos_scheduler_t *s) {
     s->cursor = 0;
     s->current_id = 0;
     s->preemptive_switches = 0;
+    s->kernel_address_space_root = 0;
+    s->load_address_space = (edos_address_space_load_fn)0;
+    s->address_space_opaque = (void *)0;
     s->initialized = 1;
 }
 
@@ -38,6 +70,7 @@ ed_u64 edos_task_create(edos_scheduler_t *s, void (*entry)(void), void *stack) {
             if (!id) id = s->next_id++;
             if (!s->next_id) s->next_id = 1;
             t->id = id;
+            t->address_space_root = 0;
             t->entry = entry;
             t->stack = stack;
             t->context_ready = 0;
@@ -105,7 +138,7 @@ int edos_scheduler_validate(const edos_scheduler_t *s) {
             if (t->id != 0) return 0;
             continue;
         }
-        if (!t->id || !t->entry || (t->context_ready != 0 && t->context_ready != 1) ||
+        if (!t->id || !t->entry || (t->address_space_root && (t->address_space_root & 0xfffULL)) || (t->context_ready != 0 && t->context_ready != 1) ||
             (t->interrupt_context_ready != 0 && t->interrupt_context_ready != 1) ||
             (t->interrupt_context_ready && !t->interrupt_frame)) return 0;
         for (unsigned int j = i + 1; j < EDOS_SCHEDULER_MAX_TASKS; ++j)
@@ -164,6 +197,7 @@ void *edos_scheduler_start_interrupt(edos_scheduler_t *s, ed_u64 id) {
         if (s->tasks[i].id == id) { s->cursor = (i + 1U) % EDOS_SCHEDULER_MAX_TASKS; break; }
     s->preemptive_switches = 0;
     active_interrupt_scheduler = s;
+    load_task_address_space(s, task);
     return task->interrupt_frame;
 }
 
@@ -194,6 +228,7 @@ void *edos_scheduler_timer_switch(void *interrupt_frame) {
     next->state = EDOS_TASK_RUNNING;
     s->current_id = next->id;
     if (next != current) ++s->preemptive_switches;
+    load_task_address_space(s, next);
     return next->interrupt_frame;
 }
 
@@ -221,6 +256,7 @@ int edos_scheduler_switch_to(edos_scheduler_t *s, ed_u64 from_id, ed_u64 to_id) 
     from->state = EDOS_TASK_READY;
     to->state = EDOS_TASK_RUNNING;
     s->current_id = to_id;
+    load_task_address_space(s, to);
     edos_context_switch(&from->context, &to->context);
     return 1;
 }
@@ -236,6 +272,7 @@ int edos_scheduler_block_current(edos_scheduler_t *s, ed_u64 from_id, ed_u64 to_
     from->state = EDOS_TASK_BLOCKED;
     to->state = EDOS_TASK_RUNNING;
     s->current_id = to_id;
+    load_task_address_space(s, to);
     edos_context_switch(&from->context, &to->context);
     return 1;
 }

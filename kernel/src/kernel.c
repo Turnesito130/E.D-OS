@@ -54,7 +54,9 @@ static unsigned char boot_task_stack_a[8192] __attribute__((aligned(16)));
 static unsigned char boot_task_stack_b[8192] __attribute__((aligned(16)));
 static edos_scheduler_t preempt_scheduler;
 static ed_u64 preempt_task_a, preempt_task_b, preempt_task_monitor;
-static volatile ed_u64 preempt_a_runs, preempt_b_runs;
+static edos_paging_space_t preempt_space_a, preempt_space_b;
+static volatile ed_u64 *preempt_counter_page_a, *preempt_counter_page_b;
+#define PREEMPT_COUNTER_VA 0x0000500000000000ULL
 static volatile ed_u64 preempt_a_started, preempt_b_started;
 static ed_u64 boot_fault_address;
 #define RING3_CODE_VA 0x0000400000000000ULL
@@ -93,7 +95,8 @@ static void ring3_exit_callback(ed_u64 status, void *opaque){
 u64 kernel_syscall_entry(u64 number,u64 arg0,u64 arg1){
     return edos_syscall_dispatch(number,arg0,arg1,&ring3_syscall_context);
 }
-static int ring3_user_mode_test(edos_paging_space_t *space){
+/* End-to-end ring-3 transition and int 0x80 syscall smoke test. */
+static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     void *code_page=pmm_alloc_page();
     void *data_page=pmm_alloc_page();
     void *stack_page=pmm_alloc_page();
@@ -118,12 +121,17 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
     u64 code_pa=(u64)(unsigned long long)code_page-memory_hhdm_offset();
     u64 data_pa=(u64)(unsigned long long)data_page-memory_hhdm_offset();
     u64 stack_pa=(u64)(unsigned long long)stack_page-memory_hhdm_offset();
-    int code_mapped=edos_paging_map_4k(space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
-    int data_mapped=code_mapped&&edos_paging_map_4k(space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
-    int stack_mapped=data_mapped&&edos_paging_map_4k(space,RING3_STACK_VA,stack_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
+    edos_paging_space_t process_space;
+    if(!edos_paging_clone_kernel(&process_space,kernel_space)){
+        (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
+        serial("RING3_ADDRESS_SPACE_ERROR\n");return 0;
+    }
+    int code_mapped=edos_paging_map_4k(&process_space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
+    int data_mapped=code_mapped&&edos_paging_map_4k(&process_space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
+    int stack_mapped=data_mapped&&edos_paging_map_4k(&process_space,RING3_STACK_VA,stack_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
     if(!stack_mapped){
-        if(data_mapped){u64 ignored;(void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");}
-        if(code_mapped){u64 ignored;(void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");}
+        if(data_mapped){u64 ignored;(void)edos_paging_unmap_4k(&process_space,RING3_DATA_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");}
+        if(code_mapped){u64 ignored;(void)edos_paging_unmap_4k(&process_space,RING3_CODE_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");}
         (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
         serial("RING3_MAP_ERROR\n");return 0;
     }
@@ -133,6 +141,7 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
     ring3_write_seen=0;ring3_exit_status=~0ULL;
     ring3_syscall_context.user_start=RING3_CODE_VA;
     ring3_syscall_context.user_end=RING3_DATA_VA+4096ULL;
+    ring3_syscall_context.address_space=&process_space;
     ring3_syscall_context.pid=42ULL;
     ring3_syscall_context.scheduler=(edos_scheduler_t*)0;
     ring3_syscall_context.write=ring3_write_callback;
@@ -141,17 +150,23 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
     if(!edos_tss_set_rsp0(ring3_kernel_stack+sizeof(ring3_kernel_stack))||
        !edos_context_init(&ring3_user_context,ring3_enter_stack,sizeof(ring3_enter_stack),ring3_enter_task,ring3_return_trap)){
         (void)edos_tss_set_rsp0(kernel_stack_top);
-        u64 ignored;(void)edos_paging_unmap_4k(space,RING3_STACK_VA,&ignored);
-        (void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);
-        (void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);
+        u64 ignored;(void)edos_paging_unmap_4k(&process_space,RING3_STACK_VA,&ignored);
+        (void)edos_paging_unmap_4k(&process_space,RING3_DATA_VA,&ignored);
+        (void)edos_paging_unmap_4k(&process_space,RING3_CODE_VA,&ignored);
         __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
         __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
         __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
         (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
         serial("RING3_CONTEXT_ERROR\n");return 0;
     }
+    u64 kernel_cr3=0;
+    __asm__ volatile("mov %%cr3, %0":"=r"(kernel_cr3));
+    __asm__ volatile("mov %0, %%cr3"::"r"(process_space.root_physical):"memory");
+    serial("RING3_SEPARATE_CR3_ENTER\n");
     edos_context_switch(&ring3_kernel_context,&ring3_user_context);
     __asm__ volatile("cli" ::: "memory");
+    __asm__ volatile("mov %0, %%cr3"::"r"(kernel_cr3):"memory");
+    serial("RING3_KERNEL_CR3_RESTORED\n");
     unsigned short kernel_data=0x10U;
     __asm__ volatile("mov %0, %%ds; mov %0, %%es; mov %0, %%ss"::"r"(kernel_data):"memory");
     (void)edos_tss_set_rsp0(kernel_stack_top);
@@ -160,9 +175,9 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
         serial("RING3_SYSCALL_ERROR\n");return 0;
     }
     u64 ignored;
-    (void)edos_paging_unmap_4k(space,RING3_STACK_VA,&ignored);
-    (void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);
-    (void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);
+    (void)edos_paging_unmap_4k(&process_space,RING3_STACK_VA,&ignored);
+    (void)edos_paging_unmap_4k(&process_space,RING3_DATA_VA,&ignored);
+    (void)edos_paging_unmap_4k(&process_space,RING3_CODE_VA,&ignored);
     __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
     __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
     __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
@@ -171,19 +186,33 @@ static int ring3_user_mode_test(edos_paging_space_t *space){
     return 1;
 }
 
+static void scheduler_load_cr3(ed_u64 root_physical, void *opaque) {
+    (void)opaque;
+    __asm__ volatile("mov %0, %%cr3" :: "r"(root_physical) : "memory");
+}
+
 static void preempt_task_returned(void){for(;;)__asm__ volatile("cli; hlt");}
-static void preempt_task_a_entry(void){preempt_a_started=1;for(;;)++preempt_a_runs;}
-static void preempt_task_b_entry(void){preempt_b_started=1;for(;;)++preempt_b_runs;}
+static void preempt_task_a_entry(void){
+    volatile ed_u64 *counter=(volatile ed_u64*)(unsigned long long)PREEMPT_COUNTER_VA;
+    preempt_a_started=1;
+    for(;;){++*counter;}
+}
+static void preempt_task_b_entry(void){
+    volatile ed_u64 *counter=(volatile ed_u64*)(unsigned long long)PREEMPT_COUNTER_VA;
+    preempt_b_started=1;
+    for(;;){++*counter;}
+}
 static void preempt_monitor_entry(void){
-    while(!preempt_a_started||!preempt_b_started||preempt_a_runs<1000ULL||preempt_b_runs<1000ULL||preempt_scheduler.preemptive_switches<3ULL)__asm__ volatile("pause");
+    while(!preempt_a_started||!preempt_b_started||!preempt_counter_page_a||!preempt_counter_page_b||*preempt_counter_page_a<1000ULL||*preempt_counter_page_b<1000ULL||preempt_scheduler.preemptive_switches<3ULL)__asm__ volatile("pause");
     __asm__ volatile("cli" ::: "memory");
-    if(!preempt_a_started||!preempt_b_started||preempt_a_runs<1000ULL||preempt_b_runs<1000ULL||
+    if(!preempt_a_started||!preempt_b_started||!preempt_counter_page_a||!preempt_counter_page_b||*preempt_counter_page_a<1000ULL||*preempt_counter_page_b<1000ULL||
        preempt_scheduler.preemptive_switches<3ULL||
        !edos_scheduler_validate(&preempt_scheduler)){
         serial("PREEMPTIVE_SCHEDULER_ERROR\n");
         for(;;)__asm__ volatile("cli; hlt");
     }
     serial("PREEMPTIVE_SCHEDULER_OK\n");
+    serial("PREEMPTIVE_ADDRESS_SPACE_SWITCH_OK\n");
     volatile u64 fault_value=*(volatile u64*)(unsigned long long)boot_fault_address;
     (void)fault_value;
     for(;;)__asm__ volatile("cli; hlt");
@@ -382,6 +411,8 @@ if(*(volatile u64*)q!=0x45444f5350414745ULL||!edos_paging_unmap_4k(&active_space
 __asm__ volatile("invlpg (%0)"::"r"(live_va):"memory");
 *(volatile u64*)q=0;
 serial("PAGING_ACTIVE_MAP_OK\n");
+if(!ring3_user_mode_test(&active_space)){serial("RING3_USERMODE_TEST_FAILED\n");for(;;)__asm__ volatile("cli; hlt");}
+serial("RING3_USERMODE_TEST_OK\n");
 if(keyboard_ready)serial("PS2_KEYBOARD_IRQ_READY\n");
 u64 timer_start=edos_timer_ticks();
 while(edos_timer_ticks()-timer_start<3ULL)__asm__ volatile("hlt");
@@ -397,10 +428,40 @@ if(keyboard_ready){
 boot_fault_address=live_va;
 __asm__ volatile("cli" ::: "memory");
 edos_scheduler_init(&preempt_scheduler);
+u64 scheduler_kernel_cr3=0;
+__asm__ volatile("mov %%cr3, %0" : "=r"(scheduler_kernel_cr3));
+if(!edos_scheduler_configure_address_spaces(&preempt_scheduler,
+        scheduler_kernel_cr3, scheduler_load_cr3, (void*)0)){
+    serial("SCHEDULER_ADDRESS_SPACE_CONFIG_ERROR\\n");
+    for(;;)__asm__ volatile("cli; hlt");
+}
+void *counter_page_a=pmm_alloc_page();
+void *counter_page_b=pmm_alloc_page();
+if(!counter_page_a||!counter_page_b){
+    serial("PREEMPT_ADDRESS_SPACE_ALLOC_ERROR\\n");
+    for(;;)__asm__ volatile("cli; hlt");
+}
+preempt_counter_page_a=(volatile ed_u64*)counter_page_a;
+preempt_counter_page_b=(volatile ed_u64*)counter_page_b;
+*preempt_counter_page_a=0;
+*preempt_counter_page_b=0;
+u64 counter_pa_a=(u64)(unsigned long long)counter_page_a-memory_hhdm_offset();
+u64 counter_pa_b=(u64)(unsigned long long)counter_page_b-memory_hhdm_offset();
+if(!edos_paging_clone_kernel(&preempt_space_a,&active_space)||
+   !edos_paging_clone_kernel(&preempt_space_b,&active_space)||
+   !edos_paging_map_4k(&preempt_space_a,PREEMPT_COUNTER_VA,counter_pa_a,
+       EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER)||
+   !edos_paging_map_4k(&preempt_space_b,PREEMPT_COUNTER_VA,counter_pa_b,
+       EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER)){
+    serial("PREEMPT_ADDRESS_SPACE_MAP_ERROR\\n");
+    for(;;)__asm__ volatile("cli; hlt");
+}
 preempt_task_a=edos_task_create(&preempt_scheduler,preempt_task_a_entry,preempt_stack_a);
 preempt_task_b=edos_task_create(&preempt_scheduler,preempt_task_b_entry,preempt_stack_b);
 preempt_task_monitor=edos_task_create(&preempt_scheduler,preempt_monitor_entry,preempt_stack_monitor);
 if(!preempt_task_a||!preempt_task_b||!preempt_task_monitor||
+   !edos_task_set_address_space(&preempt_scheduler,preempt_task_a,preempt_space_a.root_physical)||
+   !edos_task_set_address_space(&preempt_scheduler,preempt_task_b,preempt_space_b.root_physical)||
    !edos_task_prepare_interrupt_context(&preempt_scheduler,preempt_task_a,preempt_stack_a,sizeof(preempt_stack_a),preempt_task_returned)||
    !edos_task_prepare_interrupt_context(&preempt_scheduler,preempt_task_b,preempt_stack_b,sizeof(preempt_stack_b),preempt_task_returned)||
    !edos_task_prepare_interrupt_context(&preempt_scheduler,preempt_task_monitor,preempt_stack_monitor,sizeof(preempt_stack_monitor),preempt_task_returned)||

@@ -1,4 +1,25 @@
 #include "syscall.h"
+
+static __attribute__((noinline)) ed_u64 syscall_write_user_buffer(
+    ed_u64 address, ed_u64 length, edos_syscall_context_t *context) {
+    if (address < context->user_start || address > context->user_end ||
+        length > context->user_end - address)
+        return EDOS_SYSCALL_EFAULT;
+    if (!context->address_space ||
+        !edos_paging_validate_user_range(context->address_space, address, length))
+        return EDOS_SYSCALL_EFAULT;
+    if (!context->write) return EDOS_SYSCALL_ENOSYS;
+    /*
+     * Keep the 4 KiB scratch buffer in this non-inlined helper so unrelated
+     * syscalls do not consume a page of every task's kernel stack.
+     */
+    char kernel_buffer[EDOS_SYSCALL_MAX_WRITE];
+    const char *user_buffer = (const char *)(unsigned long long)address;
+    for (ed_u64 i = 0; i < length; ++i)
+        kernel_buffer[i] = user_buffer[i];
+    return context->write(kernel_buffer, length, context->opaque)
+        ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
+}
 ed_u64 edos_syscall_dispatch(ed_u64 number, ed_u64 arg0, ed_u64 arg1,
                              edos_syscall_context_t *context) {
     if (!context || context->user_start > context->user_end)
@@ -8,12 +29,7 @@ ed_u64 edos_syscall_dispatch(ed_u64 number, ed_u64 arg0, ed_u64 arg1,
         if (arg1 > EDOS_SYSCALL_MAX_WRITE || (!arg0 && arg1))
             return EDOS_SYSCALL_EINVAL;
         if (arg1 == 0) return EDOS_SYSCALL_OK;
-        if (arg0 < context->user_start || arg0 > context->user_end ||
-            arg1 > context->user_end - arg0)
-            return EDOS_SYSCALL_EFAULT;
-        if (!context->write) return EDOS_SYSCALL_ENOSYS;
-        return context->write((const char *)(unsigned long long)arg0,
-                              arg1, context->opaque) ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
+        return syscall_write_user_buffer(arg0, arg1, context);
     }
     case EDOS_SYSCALL_EXIT:
         if (context->exit) {

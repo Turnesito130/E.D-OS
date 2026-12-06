@@ -58,7 +58,7 @@ jobs:
           /tmp/ed-os-ipc-test
       - name: Unit-test syscall dispatcher
         run: |
-          gcc -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/include kernel/src/context.c kernel/src/context.S kernel/src/scheduler.c kernel/src/syscall.c kernel/tests/syscall_test.c -o /tmp/ed-os-syscall-test
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/include kernel/src/context.c kernel/src/context.S kernel/src/scheduler.c kernel/src/paging.c kernel/src/syscall.c kernel/tests/syscall_test.c -o /tmp/ed-os-syscall-test
           /tmp/ed-os-syscall-test
       - name: Unit-test RAM filesystem
         run: |
@@ -117,6 +117,11 @@ jobs:
           grep -q "PMM_INVARIANTS_OK" kernel/build/qemu-serial.log
           grep -q "PAGING_TABLES_OK" kernel/build/qemu-serial.log
           grep -q "PAGING_ACTIVE_MAP_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_SYSCALL_WRITE_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_USERMODE_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_USERMODE_TEST_OK" kernel/build/qemu-serial.log
+          grep -q "RING3_SEPARATE_CR3_ENTER" kernel/build/qemu-serial.log
+          grep -q "RING3_KERNEL_CR3_RESTORED" kernel/build/qemu-serial.log
           grep -q "KERNEL_HEAP_RUNTIME_OK" kernel/build/qemu-serial.log
           grep -q "PCI_ENUMERATION_OK" kernel/build/qemu-serial.log
           grep -q "PCI_BAR_DECODE_OK" kernel/build/qemu-serial.log
@@ -124,6 +129,7 @@ jobs:
           grep -q "PIT_TIMER_IRQ_OK" kernel/build/qemu-serial.log
           grep -q "SCHEDULER_CONTEXT_SWITCH_OK" kernel/build/qemu-serial.log
           grep -q "PREEMPTIVE_SCHEDULER_OK" kernel/build/qemu-serial.log
+          grep -q "PREEMPTIVE_ADDRESS_SPACE_SWITCH_OK" kernel/build/qemu-serial.log
           grep -q "VFS_RUNTIME_OK" kernel/build/qemu-serial.log
           grep -q "BLOCK_RAMDISK_RUNTIME_OK" kernel/build/qemu-serial.log
           grep -q "EDFS_RUNTIME_OK" kernel/build/qemu-serial.log
@@ -158,11 +164,17 @@ jobs:
           grep -q "GDT_TSS_IST_READY" kernel/build/qemu-uefi-serial.log
           grep -q "SCHEDULER_CONTEXT_SWITCH_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PREEMPTIVE_SCHEDULER_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "PREEMPTIVE_ADDRESS_SPACE_SWITCH_OK" kernel/build/qemu-uefi-serial.log
           grep -q "VFS_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "BLOCK_RAMDISK_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "EDFS_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "VFS_EDFS_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PAGING_ACTIVE_MAP_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_SYSCALL_WRITE_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_USERMODE_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_USERMODE_TEST_OK" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_SEPARATE_CR3_ENTER" kernel/build/qemu-uefi-serial.log
+          grep -q "RING3_KERNEL_CR3_RESTORED" kernel/build/qemu-uefi-serial.log
           grep -q "KERNEL_HEAP_RUNTIME_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PCI_ENUMERATION_OK" kernel/build/qemu-uefi-serial.log
           grep -q "PCI_BAR_DECODE_OK" kernel/build/qemu-uefi-serial.log

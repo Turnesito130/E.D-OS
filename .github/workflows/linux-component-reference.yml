@@ -1,0 +1,58 @@
+name: E.D-OS kernel and Linux component reference
+
+# Linux is a large upstream reference build. Run it manually when reviewing
+# a planned component import; keep the fast E.D-OS kernel/boot CI on every push.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edos-kernel:
+    name: Build current independent E.D-OS kernel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross-build tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld make
+      - name: Compile E.D-OS kernel ELF
+        run: make -C kernel clean all
+      - name: Upload E.D-OS kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: edos-independent-kernel-elf
+          path: kernel/build/ed-os-kernel.elf
+
+  linux-reference:
+    name: Build pinned Linux LTS as a code reference
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Linux kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves
+      - name: Fetch pinned upstream Linux LTS source
+        run: |
+          git clone --depth 1 --branch v6.18.67 https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git linux-source
+          git -C linux-source rev-parse HEAD | tee linux-source-commit.txt
+      - name: Configure minimal x86-64 reference kernel
+        working-directory: linux-source
+        run: |
+          make x86_64_defconfig
+          scripts/config --set-str LOCALVERSION "-edos-reference"
+          scripts/config --disable LOCALVERSION_AUTO
+          make olddefconfig
+      - name: Compile Linux x86-64 reference image
+        working-directory: linux-source
+        run: make -j2 bzImage
+      - name: Upload Linux reference build and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-6.18.67-x86_64-reference
+          path: |
+            linux-source/arch/x86/boot/bzImage
+            linux-source/.config
+            linux-source/COPYING
+            linux-source/LICENSES/
+            linux-source-commit.txt
