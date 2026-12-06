@@ -42,13 +42,13 @@
       showMessage('El navegador no abrió una pestaña nueva. Puedes usar este enlace:', url, label);
       return false;
     }
-    showMessage('Se ha solicitado abrir el sitio en una pestaña nueva. Si el dispositivo o la red lo bloquean, E.D-OS no puede quitar esa restricción.');
+    showMessage('Se ha solicitado abrir el sitio en una pestaña nueva. Si el dispositivo o la red lo bloquean, Eden-OS no puede quitar esa restricción.');
     return true;
   }
 
   document.addEventListener('ed-os:window-opened', event => {
     const detail = event.detail || {};
-    if (detail.name !== 'E.D. Freedom') return;
+    if (detail.name !== 'Eden Freedom') return;
     const root = detail.element;
     const searchForm = root.querySelector('[data-freedom-search]');
     const openForm = root.querySelector('[data-freedom-download]');
