@@ -81,11 +81,11 @@ int edos_paging_clone_kernel(edos_paging_space_t *destination,
     if (!root) return 0;
     clear_table(root);
     for (unsigned int index = 256U; index < PAGE_ENTRIES; ++index) {
-        /* User-accessible upper-half entries would violate the isolation boundary. */
-        if ((source_root[index] & (EDOS_PAGE_PRESENT | EDOS_PAGE_USER)) ==
-            (EDOS_PAGE_PRESENT | EDOS_PAGE_USER))
-            return 0;
-        root[index] = source_root[index];
+        /*
+         * The kernel half is supervisor-only in every process. Clear U/S
+         * at PML4 even if the bootloader left it set on a shared entry.
+         */
+        root[index] = source_root[index] & ~EDOS_PAGE_USER;
     }
     destination->root_physical = root_physical;
     destination->alloc_page = kernel_space->alloc_page;
