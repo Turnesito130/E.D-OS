@@ -1,6 +1,7 @@
 #ifndef EDOS_SYSCALL_H
 #define EDOS_SYSCALL_H
 #include "scheduler.h"
+#include "paging.h"
 #define EDOS_SYSCALL_WRITE 0ULL
 #define EDOS_SYSCALL_EXIT 1ULL
 #define EDOS_SYSCALL_YIELD 2ULL
@@ -15,6 +16,7 @@ typedef struct {
     ed_u64 user_start;
     ed_u64 user_end;
     ed_u64 pid;
+    const edos_paging_space_t *address_space;
     edos_scheduler_t *scheduler;
     int (*write)(const char *buffer, ed_u64 length, void *opaque);
     void (*yield)(void *opaque);
