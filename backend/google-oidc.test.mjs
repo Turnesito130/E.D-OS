@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildGoogleAuthorizationUrl, randomOpaque, sha256 } from "./google-oidc.mjs";
+import { buildGoogleAuthorizationUrl, createPkcePair, randomOpaque, sha256 } from "./google-oidc.mjs";
 
 test("Google authorization URL requests OIDC identity and PKCE S256", () => {
   const url = new URL(buildGoogleAuthorizationUrl({
@@ -23,6 +23,12 @@ test("OAuth state and nonce helpers produce high-entropy URL-safe values", () =>
   const b = randomOpaque();
   assert.match(a, /^[A-Za-z0-9_-]{40,}$/);
   assert.notEqual(a, b);
+});
+
+test("PKCE pair binds a random verifier to an S256 challenge", () => {
+  const pair = createPkcePair();
+  assert.match(pair.verifier, /^[A-Za-z0-9_-]{60,}$/);
+  assert.equal(pair.challenge, sha256(pair.verifier).replace(/=/g, ""));
 });
 
 test("SHA-256 helper returns a fixed-length lowercase digest", () => {
