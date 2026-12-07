@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -48,6 +49,13 @@ async function waitForServer() {
 
 test("API integration: accounts, device pairing, sync isolation and revocation", async t => {
   await pool.query(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
+  for (const migration of [
+    "001_eden_id_google_oidc.sql",
+    "002_pairing_attempt_limits.sql",
+    "003_password_reset_throttles.sql"
+  ]) {
+    await pool.query(await readFile(new URL("../migrations/" + migration, import.meta.url), "utf8"));
+  }
   const fixture = createS3ProtocolFixture();
   mockS3Server = fixture.server;
   await new Promise((resolve, reject) => {
@@ -61,7 +69,8 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
       ...process.env, PORT: String(port), DATABASE_URL: databaseUrl, CORS_ORIGINS: "https://example.test",
       S3_ENDPOINT: "http://127.0.0.1:4566", S3_BUCKET: "ed-test",
       S3_ACCESS_KEY_ID: "test-access-key", S3_SECRET_ACCESS_KEY: "test-secret-key",
-      S3_REGION: "us-east-1"
+      S3_REGION: "us-east-1", RESEND_API_KEY: "test-resend-key",
+      EDEN_ID_FROM_EMAIL: "no-reply@example.test", EDEN_ID_PUBLIC_URL: "https://example.test"
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -72,7 +81,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     if (child && child.exitCode === null) child.kill("SIGTERM");
     if (child) await Promise.race([once(child, "exit"), new Promise(resolve => setTimeout(resolve, 2000))]);
     if (mockS3Server?.listening) await new Promise(resolve => mockS3Server.close(resolve));
-    await pool.query("TRUNCATE pairing_requests, sync_items, devices, sessions, accounts CASCADE");
+    await pool.query("TRUNCATE eden_password_reset_throttles, pairing_requests, sync_items, devices, sessions, accounts CASCADE");
     await pool.end();
   });
   await waitForServer();
@@ -86,6 +95,28 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.equal((await request("/v1/account/me", { token })).status, 200);
   assert.equal((await request("/v1/auth/login", { method: "POST", body: { email, password: "incorrect-password" } })).status, 401);
   assert.equal((await request("/v1/auth/register", { method: "POST", body: { email, password } })).status, 409);
+
+  // Recovery responses do not reveal account existence, and the shared DB
+  // cooldown canonicalizes email addresses without storing the address itself.
+  const recoveryEmail = `unknown-1796651950380@example.test`;
+  const recoveryOne = await request("/v1/auth/password-reset/request", {
+    method: "POST", body: { email: recoveryEmail }
+  });
+  const recoveryTwo = await request("/v1/auth/password-reset/request", {
+    method: "POST", body: { email: recoveryEmail.toUpperCase() }
+  });
+  assert.equal(recoveryOne.status, 202);
+  assert.equal(recoveryTwo.status, 202);
+  assert.deepEqual(recoveryOne.data, recoveryTwo.data);
+  const throttleRows = await pool.query(
+    "SELECT email_hash FROM eden_password_reset_throttles WHERE email_hash = $1",
+    [createHash("sha256").update(recoveryEmail).digest("hex")]
+  );
+  assert.equal(throttleRows.rowCount, 1);
+  assert.match(throttleRows.rows[0].email_hash, /^[a-f0-9]{64}$/);
+  assert.equal((await request("/v1/auth/password-reset/complete", {
+    method: "POST", body: { token: "x".repeat(43), password }
+  })).status, 410);
 
   const first = await request("/v1/devices", {
     method: "POST", token,
