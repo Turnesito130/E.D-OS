@@ -222,7 +222,12 @@ void *edos_scheduler_timer_switch(void *interrupt_frame) {
     if (!current || !current->interrupt_context_ready) return interrupt_frame;
 
     current->interrupt_frame = interrupt_frame;
-    current->state = current->exit_requested ? EDOS_TASK_EXITED : EDOS_TASK_READY;
+    if (current->exit_requested) {
+        current->state = EDOS_TASK_EXITED;
+        current->exit_requested = 0;
+    } else {
+        current->state = EDOS_TASK_READY;
+    }
     edos_task_t *next = (edos_task_t *)0;
     for (unsigned int n = 0; n < EDOS_SCHEDULER_MAX_TASKS; ++n) {
         unsigned int i = (unsigned int)((s->cursor + n) % EDOS_SCHEDULER_MAX_TASKS);
