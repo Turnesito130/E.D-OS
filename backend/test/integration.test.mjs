@@ -242,12 +242,13 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   // A multi-page read is pinned to one database snapshot. An item changed
   // after page one is deferred to the next sync instead of being skipped or
   // appearing twice in the current snapshot.
+  const syncOwner = await pool.query("SELECT id FROM accounts WHERE email = $1", [email]);
   await pool.query(
     `INSERT INTO sync_items (account_id, item_key, payload, version, deleted, updated_at)
      SELECT $1, 'page-' || g::text, jsonb_build_object('n', g), 1, false,
             now() - (g::text || ' milliseconds')::interval
        FROM generate_series(1, 205) AS g`,
-    [owner.rows[0].id]
+    [syncOwner.rows[0].id]
   );
   const firstPage = await request("/v1/sync/items?limit=100", { token });
   assert.equal(firstPage.status, 200);
@@ -256,7 +257,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.ok(firstPage.data.snapshotAt);
   await pool.query(
     "UPDATE sync_items SET payload = $3::jsonb, version = version + 1, updated_at = now() + interval '1 second' WHERE account_id = $1 AND item_key = $2",
-    [owner.rows[0].id, "page-205", JSON.stringify({ n: 205, changedAfterSnapshot: true })]
+    [syncOwner.rows[0].id, "page-205", JSON.stringify({ n: 205, changedAfterSnapshot: true })]
   );
   const snapshotItems = [...firstPage.data.items];
   let pageCursor = firstPage.data.nextCursor;
