@@ -93,6 +93,23 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   const token = registered.data.session.token;
   assert.ok(token);
   assert.equal((await request("/v1/account/me", { token })).status, 200);
+
+  const deniedExport = await request("/v1/account/export", {
+    method: "POST", token, body: { password: "wrong-password" }
+  });
+  assert.equal(deniedExport.status, 401);
+  const accountExport = await request("/v1/account/export", {
+    method: "POST", token, body: { password }
+  });
+  assert.equal(accountExport.status, 200);
+  assert.equal(accountExport.data.format, "eden-id-account-export-v1");
+  assert.equal(accountExport.data.account.email, email);
+  assert.ok(Array.isArray(accountExport.data.data.devices));
+  assert.ok(Array.isArray(accountExport.data.data.sessions));
+  assert.ok(Array.isArray(accountExport.data.data.syncItems));
+  assert.ok(Array.isArray(accountExport.data.data.securityEvents));
+  assert.equal("password_hash" in accountExport.data, false);
+  assert.equal("token" in accountExport.data.data.sessions[0] || false, false);
   assert.equal((await request("/v1/auth/login", { method: "POST", body: { email, password: "incorrect-password" } })).status, 401);
   assert.equal((await request("/v1/auth/register", { method: "POST", body: { email, password } })).status, 409);
 
