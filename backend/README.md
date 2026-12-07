@@ -16,7 +16,8 @@ Este servicio es el primer backend ejecutable de E.D. ID y del inventario de dis
 
 ## No incluye todavía
 
-- Verificación de correo, recuperación de contraseña ni passkeys.
+- Verificación de correo y passkeys todavía no están implementadas.
+- La recuperación de contraseña está implementada, pero requiere configurar Resend y aplicar las migraciones 001, 002 y 003.
 - E.D. Cloud experimental: metadatos en PostgreSQL y bytes en almacenamiento S3-compatible mediante URLs firmadas. Requiere configurar el proveedor; no está desplegado ni auditado.
 - Rate limiting distribuido, MFA, auditoría completa ni recuperación segura de claves.
 - Despliegue, dominio, certificados TLS, copias de seguridad o monitorización.
@@ -107,7 +108,16 @@ Ejemplo de alta de dispositivo:
 
 Tipos admitidos: `phone`, `tablet`, `computer`, `watch`, `earbuds`, `other`.
 
-## E.D. Cloud experimental\n\nEl cliente solicita una URL PUT firmada y sube directamente al almacenamiento de objetos. Después llama a `POST /v1/cloud/files/{id}/complete`; el servidor comprueba tamaño y tipo MIME con HEAD antes de marcar el archivo como disponible. Las descargas usan URLs GET firmadas de cinco minutos. Límite: 50 MB por archivo y cuota lógica de 2 GB por cuenta. Configura CORS del bucket para permitir PUT desde el origen del escritorio y el header `Content-Type`. Las reservas de cuota se serializan por cuenta con bloqueos transaccionales de PostgreSQL. Las cargas que siguen en estado `uploading` tras 60 minutos pasan a `deleting`; un proceso periódico las elimina del almacenamiento y después de la base de datos. Si el proveedor falla, la fila permanece en `deleting` para reintentarse en la siguiente ejecución. El barrido se inicia 30 segundos después del arranque y se repite cada 15 minutos. No hay cifrado E2EE ni análisis antimalware.\n\nSi faltan variables S3, las rutas Cloud devuelven 503; no se guarda el archivo localmente como sustituto.\n\n### Seguridad de cuenta 0.2\n\n- Ejecuta de nuevo `psql "$DATABASE_URL" -f schema.sql` para crear la tabla `account_security_events` en una base de datos existente. El esquema usa `CREATE TABLE IF NOT EXISTS`.\n- `GET /v1/security/sessions` devuelve solo sesiones activas y señala la sesión actual. `DELETE /v1/security/sessions/{id}` solo puede revocar sesiones de la cuenta autenticada.\n- `POST /v1/auth/change-password` recibe `currentPassword` y `newPassword` (12–200 caracteres). Tras verificar la contraseña actual, guarda un nuevo hash scrypt y revoca todas las demás sesiones; la sesión actual permanece activa.\n- `GET /v1/security/events` devuelve hasta 100 eventos de la cuenta autenticada. No incluye contraseñas ni tokens. La IP de conexión se registra para investigación de seguridad.\n- Estas funciones todavía no equivalen a MFA, passkeys, recuperación segura ni auditoría externa.\n\n## Reglas antes de producción
+## E.D. Cloud experimental\n\nEl cliente solicita una URL PUT firmada y sube directamente al almacenamiento de objetos. Después llama a `POST /v1/cloud/files/{id}/complete`; el servidor comprueba tamaño y tipo MIME con HEAD antes de marcar el archivo como disponible. Las descargas usan URLs GET firmadas de cinco minutos. Límite: 50 MB por archivo y cuota lógica de 2 GB por cuenta. Configura CORS del bucket para permitir PUT desde el origen del escritorio y el header `Content-Type`. Las reservas de cuota se serializan por cuenta con bloqueos transaccionales de PostgreSQL. Las cargas que siguen en estado `uploading` tras 60 minutos pasan a `deleting`; un proceso periódico las elimina del almacenamiento y después de la base de datos. Si el proveedor falla, la fila permanece en `deleting` para reintentarse en la siguiente ejecución. El barrido se inicia 30 segundos después del arranque y se repite cada 15 minutos. No hay cifrado E2EE ni análisis antimalware.\n\nSi faltan variables S3, las rutas Cloud devuelven 503; no se guarda el archivo localmente como sustituto.\n\n### Seguridad de cuenta 0.2\n\n- Ejecuta de nuevo `psql "$DATABASE_URL" -f schema.sql` para crear la tabla `account_security_events` en una base de datos existente. El esquema usa `CREATE TABLE IF NOT EXISTS`.\n- `GET /v1/security/sessions` devuelve solo sesiones activas y señala la sesión actual. `DELETE /v1/security/sessions/{id}` solo puede revocar sesiones de la cuenta autenticada.\n- `POST /v1/auth/change-password` recibe `currentPassword` y `newPassword` (12–200 caracteres). Tras verificar la contraseña actual, guarda un nuevo hash scrypt y revoca todas las demás sesiones; la sesión actual permanece activa.\n- `GET /v1/security/events` devuelve hasta 100 eventos de la cuenta autenticada. No incluye contraseñas ni tokens. La IP de conexión se registra para investigación de seguridad.\n- Estas funciones todavía no equivalen a MFA, passkeys, recuperación segura ni auditoría externa.\n\n### Recuperación de contraseña
+
+- `POST /v1/auth/password-reset/request` responde con el mismo mensaje tanto si el correo existe como si no.
+- La solicitud se limita por IP y por correo mediante PostgreSQL compartido: un nuevo enlace por dirección cada 60 segundos. La tabla conserva únicamente el SHA-256 del correo normalizado, nunca la dirección.
+- Los enlaces duran 30 minutos y se consumen una sola vez. El token viaja en el fragmento `#token=...` de la URL, se elimina de la barra de direcciones al abrir la página y no se envía en el encabezado Referer.
+- `POST /v1/auth/password-reset/complete` rechaza tokens inválidos antes de ejecutar scrypt y vuelve a comprobarlos bajo bloqueo transaccional antes de consumirlos.
+- Aplicar `migrations/003_password_reset_throttles.sql` además de `001_eden_id_google_oidc.sql` y `002_pairing_attempt_limits.sql` en bases existentes.
+- El proveedor de correo debe estar configurado y probado; la recuperación no está activa en este repositorio por sí sola.
+
+## Reglas antes de producción
 
 - Añadir verificación de correo y recuperación de cuenta segura.
 - Añadir una pantalla cliente que cree y apruebe emparejamientos, y pruebas automatizadas de caducidad, uso único y revocación.
@@ -146,6 +156,13 @@ Ejemplo de aprobación:
 
 El código de ocho cifras caduca en cinco minutos y solo se guarda su hash. El secreto de consulta es independiente del código. La aprobación exige una sesión válida de la cuenta y un ID de dispositivo activo de esa misma cuenta. El backend no implementa todavía escaneo QR ni límites de intentos distribuidos. La interfaz experimental está en `apps/ecosystem.html`; necesita una URL HTTPS de API desplegada y no conserva el token de sesión al cerrar la página. Por tanto, esta es una API experimental y no una garantía de seguridad de producción.
 
+
+La descarga ahora admite paginación por cursor para cuentas con más de una página de elementos:
+- `GET /v1/sync/items?limit=100` devuelve como máximo 100 elementos, `hasMore` y `nextCursor`.
+- Continúa con `GET /v1/sync/items?limit=100&cursor=<nextCursor>` mientras `hasMore` sea `true`.
+- El límite permitido es 1–500; el valor predeterminado es 100. La ordenación desempata por `item_key` y conserva la precisión temporal de PostgreSQL.
+- La paginación evita truncar silenciosamente colecciones grandes, pero no ofrece una instantánea consistente frente a modificaciones concurrentes. Para eso falta un diario de cambios con cursor monotónico.
+
 ## Sincronización JSON experimental
 
 - `PUT /v1/sync/items/{key}` requiere `expectedVersion: 0` al crear y la versión devuelta para actualizar.
@@ -172,3 +189,24 @@ El código de ocho cifras caduca en cinco minutos y solo se guarda su hash. El s
 - Las decisiones permitidas y denegadas se añaden al registro de seguridad. El secreto nunca se almacena en claro.
 - **Límite:** esto aplica control en la API de autorización, pero aún no intercepta directamente syscalls, drivers ni APIs del navegador. El programa consumidor debe solicitar autorización al backend antes de acceder al recurso; la integración con el kernel/controladores queda pendiente.
 - Migración: ejecutar `psql "$DATABASE_URL" -f schema.sql` en la base existente.
+
+
+## Seguridad de códigos de emparejamiento
+
+Las solicitudes de emparejamiento admiten como máximo cinco códigos de aprobación incorrectos. Al alcanzar el límite, la solicitud queda rechazada y debe crearse otra. Para bases ya existentes, ejecutar la migración `migrations/002_pairing_attempt_limits.sql` antes de desplegar esta versión.
+
+
+## Resistencia a la enumeración de cuentas
+
+El backend genera un hash scrypt ficticio aleatorio al arrancar y lo verifica cuando el correo no corresponde a una cuenta activa. Así se reduce la diferencia temporal entre un correo inexistente y una contraseña incorrecta. Esto es una mitigación parcial, no una garantía de tiempo constante ni un sustituto de rate limiting distribuido o MFA.
+
+
+## Registro del primer dispositivo
+
+El endpoint de inicialización bloquea la fila de la cuenta dentro de una transacción antes de comprobar si existe un dispositivo activo. La inserción, la vinculación de la sesión y el evento de auditoría se confirman juntos. Esto evita carreras entre dos altas simultáneas. Si la cuenta ya tiene un dispositivo activo, debe utilizarse el flujo de emparejamiento aprobado.
+
+### Sesiones Eden ID
+
+- `GET /v1/security/sessions`: lista sesiones activas, con datos del dispositivo asociado cuando está vinculado; nunca devuelve credenciales.
+- `POST /v1/security/sessions/revoke-others`: cierra de forma atómica todas las sesiones de la cuenta excepto la sesión autenticada que ejecuta la acción.
+- La interfaz de Eden ID incluye un control de confirmación para cerrar las demás sesiones.

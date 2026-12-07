@@ -6,12 +6,18 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
 import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
+import { isTrustedApproverSession, canRegisterInitialDevice } from "./auth-policy.mjs";
+import { nextPairingFailure } from "./pairing-policy.mjs";
+import { decodeSyncCursor, encodeSyncCursor, parseSyncLimit } from "./sync-core.mjs";
 import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
 
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8787);
 const DATABASE_URL = process.env.DATABASE_URL;
 const TOKEN_TTL_HOURS = 12;
+// A random dummy scrypt hash makes unknown/inactive-account login attempts
+// pay the same password-verification cost as an incorrect password.
+const DUMMY_PASSWORD_HASH = await hashPassword(randomBytes(32).toString("base64url"));
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
 const GOOGLE_REDIRECT_URI = process.env.GOOGLE_OAUTH_REDIRECT_URI;
@@ -22,15 +28,22 @@ const EDEN_ID_FROM_EMAIL = process.env.EDEN_ID_FROM_EMAIL;
 const PAIRING_TTL_MINUTES = 5;
 const MAX_BODY_BYTES = 16 * 1024;
 const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined }) : null;
-const rateLimiter = createRateLimiter({ limit: 20, windowMs: 60_000, maxEntries: 5_000 });
+const configuredApiRateLimit = Number(process.env.EDEN_API_RATE_LIMIT || 20);
+const apiRateLimit = Number.isSafeInteger(configuredApiRateLimit) && configuredApiRateLimit >= 1 && configuredApiRateLimit <= 1_000
+  ? configuredApiRateLimit : 20;
+const rateLimiter = createRateLimiter({ limit: apiRateLimit, windowMs: 60_000, maxEntries: 5_000 });
 // Additional protection for password registration/login attempts. This in-memory
 // limiter is per process; production deployments need a shared store across instances.
 const authRateLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxEntries: 5_000 });
+// Reauthentication-heavy account actions use their own budget so they do not
+// consume the login/register attempt allowance.
+const sensitiveRateLimiter = createRateLimiter({ limit: 5, windowMs: 15 * 60_000, maxEntries: 5_000 });
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean));
 const CLOUD_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const CLOUD_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
 const CLOUD_UPLOAD_TTL_MINUTES = 60;
 let cleanupRunning = false;
+let resetThrottleCleanupAt = 0;
 const cloudConfig = {
   endpoint: process.env.S3_ENDPOINT,
   bucket: process.env.S3_BUCKET,
@@ -149,7 +162,14 @@ async function authenticatedAccount(req) {
         AND s.expires_at > now() AND a.status = 'active'`,
     [tokenDigest(token)]
   );
-  return result.rows[0] || null;
+  const account = result.rows[0] || null;
+  if (account?.device_id) {
+    await pool.query(
+      "UPDATE devices SET last_seen_at = now() WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL",
+      [account.device_id, account.id]
+    );
+  }
+  return account;
 }
 
 const server = createServer(async (req, res) => {
@@ -336,7 +356,7 @@ const server = createServer(async (req, res) => {
     // Password recovery is enabled only when the server has a transactional
     // email provider configured. The API never reveals whether an email exists.
     if (req.method === "POST" && url.pathname === "/v1/auth/password-reset/request") {
-      if (!rateLimit(req, res)) return;
+      if (!rateLimit(req, res, authRateLimiter) || !rateLimit(req, res)) return;
       if (!RESEND_API_KEY || !EDEN_ID_FROM_EMAIL || !EDEN_ID_PUBLIC_URL ||
           !/^https:\/\//i.test(EDEN_ID_PUBLIC_URL)) {
         return send(res, 503, { error: "La recuperación todavía no está habilitada: falta configurar el correo seguro del servidor." });
@@ -344,6 +364,26 @@ const server = createServer(async (req, res) => {
       const body = await readJson(req);
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       if (!validEmail(email)) return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
+
+      // Shared PostgreSQL cooldown prevents recovery-email flooding across API instances.
+      // Only a digest of the normalized email is retained.
+      const throttle = await pool.query(
+        `INSERT INTO eden_password_reset_throttles (email_hash, last_requested_at)
+         VALUES ($1, now())
+         ON CONFLICT (email_hash) DO UPDATE
+           SET last_requested_at = EXCLUDED.last_requested_at
+         WHERE eden_password_reset_throttles.last_requested_at <= now() - interval '60 seconds'
+         RETURNING email_hash`,
+        [sha256(email)]
+      );
+      if (!throttle.rowCount) {
+        return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
+      }
+      if (Date.now() - resetThrottleCleanupAt > 60 * 60_000) {
+        resetThrottleCleanupAt = Date.now();
+        await pool.query("DELETE FROM eden_password_reset_throttles WHERE last_requested_at < now() - interval '30 days'");
+      }
+
       const found = await pool.query("SELECT id FROM accounts WHERE lower(email)=lower($1) AND status='active'", [email]);
       if (found.rowCount) {
         const resetToken = randomOpaque(32);
@@ -352,7 +392,8 @@ const server = createServer(async (req, res) => {
           [sha256(resetToken), found.rows[0].id]
         );
         const resetUrl = new URL(EDEN_ID_PUBLIC_URL.replace(/\/+$/, "") + "/apps/reset-password.html");
-        resetUrl.searchParams.set("token", resetToken);
+        // URL fragments are not sent in HTTP requests or Referer headers.
+        resetUrl.hash = new URLSearchParams({ token: resetToken }).toString();
         const mail = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { authorization: "Bearer " + RESEND_API_KEY, "content-type": "application/json" },
@@ -372,11 +413,20 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/auth/password-reset/complete") {
-      if (!rateLimit(req, res)) return;
+      if (!rateLimit(req, res, authRateLimiter) || !rateLimit(req, res)) return;
       const body = await readJson(req);
       if (typeof body.token !== "string" || body.token.length < 40 || body.token.length > 100 ||
           typeof body.password !== "string" || body.password.length < 12 || body.password.length > 200) {
         return send(res, 400, { error: "Enlace o contraseña no válidos. Usa una contraseña de 12 a 200 caracteres." });
+      }
+      const tokenHash = sha256(body.token);
+      // Reject invalid tokens before spending CPU on scrypt; recheck under lock below.
+      const candidate = await pool.query(
+        "SELECT 1 FROM eden_password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now()",
+        [tokenHash]
+      );
+      if (!candidate.rowCount) {
+        return send(res, 410, { error: "El enlace ha caducado o ya se ha utilizado." });
       }
       const passwordHash = await hashPassword(body.password);
       const client = await pool.connect();
@@ -384,7 +434,7 @@ const server = createServer(async (req, res) => {
         await client.query("BEGIN");
         const reset = await client.query(
           "SELECT account_id FROM eden_password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE",
-          [sha256(body.token)]
+          [tokenHash]
         );
         if (!reset.rowCount) {
           await client.query("ROLLBACK");
@@ -392,7 +442,7 @@ const server = createServer(async (req, res) => {
         }
         const accountId = reset.rows[0].account_id;
         await client.query("UPDATE accounts SET password_hash=$2 WHERE id=$1", [accountId, passwordHash]);
-        await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [sha256(body.token)]);
+        await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [tokenHash]);
         await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE account_id=$1 AND consumed_at IS NULL", [accountId]);
         await client.query("UPDATE sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", [accountId]);
         await auditSecurityEvent(client, accountId, "auth.password.reset", req);
@@ -415,6 +465,7 @@ const server = createServer(async (req, res) => {
 
       const client = await pool.connect();
       try {
+        await client.query("BEGIN");
         let account;
         if (url.pathname.endsWith("/register")) {
           const passwordHash = await hashPassword(password);
@@ -423,23 +474,36 @@ const server = createServer(async (req, res) => {
             [email, passwordHash]
           );
           account = result.rows[0];
-          if (!account) return send(res, 409, { error: "No se pudo crear la cuenta. Comprueba si el correo ya está registrado." });
+          if (!account) {
+            await client.query("ROLLBACK");
+            return send(res, 409, { error: "No se pudo crear la cuenta. Comprueba si el correo ya está registrado." });
+          }
         } else {
           const result = await client.query(
             "SELECT id, email, password_hash, status FROM accounts WHERE lower(email) = lower($1)",
             [email]
           );
           account = result.rows[0];
-          if (!account || account.status !== "active" || !(await verifyPassword(password, account.password_hash))) {
+          if (!account || account.status !== "active") {
+            await verifyPassword(password, DUMMY_PASSWORD_HASH);
+            await client.query("ROLLBACK");
+            return send(res, 401, { error: "Correo o contraseña incorrectos." });
+          }
+          if (!(await verifyPassword(password, account.password_hash))) {
+            await client.query("ROLLBACK");
             return send(res, 401, { error: "Correo o contraseña incorrectos." });
           }
         }
         const session = await issueSession(client, account.id);
         await auditSecurityEvent(client, account.id, url.pathname.endsWith("/register") ? "account.registered" : "auth.login", req);
+        await client.query("COMMIT");
         return send(res, url.pathname.endsWith("/register") ? 201 : 200, {
           account: { id: account.id, email: account.email },
           session
         });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
       } finally { client.release(); }
     }
 
@@ -482,6 +546,13 @@ const server = createServer(async (req, res) => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        // A valid account session alone is not enough: the approval must come
+        // from the very device bound to that session. Otherwise a stolen session
+        // on an unknown browser could claim the ID of a different trusted device.
+        if (!isTrustedApproverSession(account.device_id, body.approvedByDeviceId)) {
+          await client.query("ROLLBACK");
+          return send(res, 403, { error: "La aprobación debe realizarse desde el mismo dispositivo Eden vinculado a esta sesión." });
+        }
         const trusted = await client.query(
           "SELECT id FROM devices WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE",
           [body.approvedByDeviceId, account.id]
@@ -494,11 +565,36 @@ const server = createServer(async (req, res) => {
           "SELECT * FROM pairing_requests WHERE id = $1 AND status = 'pending' AND expires_at > now() FOR UPDATE",
           [body.requestId]
         );
-        if (!pending.rowCount || !safeHashEqual(body.pairingCode, pending.rows[0].code_hash)) {
+        if (!pending.rowCount) {
           await client.query("ROLLBACK");
           return send(res, 404, { error: "Solicitud inexistente, código incorrecto o solicitud caducada." });
         }
         const request = pending.rows[0];
+        if (!safeHashEqual(body.pairingCode, request.code_hash)) {
+          const failure = nextPairingFailure(request.failed_attempts);
+          if (!failure) {
+            await client.query("ROLLBACK");
+            return send(res, 410, { error: "La solicitud está bloqueada o ya alcanzó el máximo de intentos." });
+          }
+          const failedAttempts = await client.query(
+            `UPDATE pairing_requests
+                SET failed_attempts = $2,
+                    status = CASE WHEN $3 THEN 'rejected' ELSE status END
+              WHERE id = $1
+              RETURNING failed_attempts, status`,
+            [request.id, failure.attempts, failure.locked]
+          );
+          await auditSecurityEvent(client, account.id, "device.pairing.code_failed", req, {
+            requestId: request.id,
+            failedAttempts: failedAttempts.rows[0].failed_attempts
+          });
+          await client.query("COMMIT");
+          return send(res, 404, {
+            error: failure.locked
+              ? "Solicitud bloqueada tras cinco códigos incorrectos. Crea una nueva solicitud."
+              : "Código incorrecto. La solicitud sigue disponible con intentos limitados."
+          });
+        }
         const device = await client.query(
           `INSERT INTO devices (account_id, device_name, device_type, platform)
            VALUES ($1, $2, $3, $4)
@@ -511,6 +607,9 @@ const server = createServer(async (req, res) => {
             WHERE id = $1`,
           [request.id, account.id, device.rows[0].id, body.approvedByDeviceId]
         );
+        await auditSecurityEvent(client, account.id, "device.pairing.approved", req, {
+          requestId: request.id, deviceId: device.rows[0].id, approvedByDeviceId: body.approvedByDeviceId
+        });
         await client.query("COMMIT");
         return send(res, 200, { success: true, device: device.rows[0], message: "Dispositivo aprobado. El nuevo equipo puede completar el emparejamiento." });
       } catch (error) {
@@ -564,6 +663,9 @@ const server = createServer(async (req, res) => {
           await client.query("ROLLBACK");
           return send(res, 410, { error: "El dispositivo fue revocado antes de completar el emparejamiento." });
         }
+        await auditSecurityEvent(client, pairing.account_id, "device.pairing.claimed", req, {
+          requestId: pairing.id, deviceId: pairing.device_id
+        });
         await client.query("COMMIT");
         return send(res, 200, {
           status: "claimed",
@@ -705,14 +807,47 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/v1/security/sessions") {
       const result = await pool.query(
-        `SELECT id, created_at, expires_at, revoked_at,
-                (id = $2::uuid) AS current
-           FROM sessions
-          WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()
-          ORDER BY created_at DESC LIMIT 100`,
+        `SELECT s.id, s.created_at, s.expires_at, s.revoked_at,
+                (s.id = $2::uuid) AS current,
+                d.device_name, d.device_type, d.platform
+           FROM sessions s
+           LEFT JOIN devices d ON d.id = s.device_id AND d.account_id = s.account_id
+          WHERE s.account_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+          ORDER BY s.created_at DESC LIMIT 100`,
         [account.id, account.session_id]
       );
       return send(res, 200, { sessions: result.rows });
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/security/sessions/revoke-others") {
+      // This authenticated operation is idempotent and cannot create resources;
+      // avoid consuming the shared low-volume IP budget used by normal API reads.
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const revoked = await client.query(
+          `UPDATE sessions
+              SET revoked_at = now()
+            WHERE account_id = $1 AND id <> $2
+              AND revoked_at IS NULL AND expires_at > now()
+            RETURNING id`,
+          [account.id, account.session_id]
+        );
+        await auditSecurityEvent(client, account.id, "session.others_revoked", req, {
+          count: revoked.rowCount
+        });
+        await client.query("COMMIT");
+        return send(res, 200, {
+          success: true,
+          revokedSessions: revoked.rowCount,
+          message: revoked.rowCount
+            ? "Se han cerrado las demás sesiones. Esta sesión sigue abierta."
+            : "No había otras sesiones activas."
+        });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally { client.release(); }
     }
 
     const sessionRevokeMatch = url.pathname.match(/^\/v1\/security\/sessions\/([0-9a-f-]{36})$/i);
@@ -736,6 +871,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/auth/change-password") {
+      if (!rateLimit(req, res, sensitiveRateLimiter)) return;
       const body = await readJson(req);
       if (typeof body.currentPassword !== "string" || typeof body.newPassword !== "string" ||
           body.newPassword.length < 12 || body.newPassword.length > 200) {
@@ -763,6 +899,45 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { account });
     }
 
+    // Export only the authenticated account's own data. Reauthentication is
+    // required and secret material (password hashes, session tokens, app tokens)
+    // is deliberately excluded. Cloud export contains metadata, not file bytes.
+    if (req.method === "POST" && url.pathname === "/v1/account/export") {
+      if (!rateLimit(req, res, sensitiveRateLimiter)) return;
+      const body = await readJson(req);
+      if (typeof body.password !== "string" || body.password.length > 200) {
+        return send(res, 400, { error: "Confirma tu contraseña para preparar la exportación." });
+      }
+      const credential = await pool.query(
+        "SELECT password_hash FROM accounts WHERE id = $1 AND status = 'active'",
+        [account.id]
+      );
+      if (!credential.rowCount || !(await verifyPassword(body.password, credential.rows[0].password_hash))) {
+        await auditSecurityEvent(pool, account.id, "account.export.denied", req);
+        return send(res, 401, { error: "La contraseña no es correcta." });
+      }
+      await auditSecurityEvent(pool, account.id, "account.exported", req);
+      const [devices, sessions, syncItems, securityEvents, appGrants, cloudFiles] = await Promise.all([
+        pool.query("SELECT id, device_name, device_type, platform, created_at, last_seen_at, revoked_at FROM devices WHERE account_id = $1 ORDER BY created_at", [account.id]),
+        pool.query("SELECT id, device_id, created_at, expires_at, revoked_at FROM sessions WHERE account_id = $1 ORDER BY created_at", [account.id]),
+        pool.query("SELECT item_key, payload, version, deleted, updated_at FROM sync_items WHERE account_id = $1 ORDER BY item_key", [account.id]),
+        pool.query("SELECT event_type, ip_address, details, created_at FROM account_security_events WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1000", [account.id]),
+        pool.query("SELECT app_id, capability, granted, updated_at FROM app_permission_grants WHERE account_id = $1 ORDER BY app_id, capability", [account.id]),
+        pool.query("SELECT id, file_name, content_type, size_bytes, status, created_at, completed_at FROM cloud_files WHERE account_id = $1 ORDER BY created_at", [account.id])
+      ]);
+      return send(res, 200, {
+        exportedAt: new Date().toISOString(),
+        format: "eden-id-account-export-v1",
+        account: { id: account.id, email: account.email },
+        data: {
+          devices: devices.rows, sessions: sessions.rows, syncItems: syncItems.rows,
+          securityEvents: securityEvents.rows, appPermissions: appGrants.rows,
+          cloudFileMetadata: cloudFiles.rows
+        },
+        exclusions: ["passwords and password hashes", "session and application credentials", "password reset and OIDC secrets", "binary file contents"]
+      });
+    }
+
     if (req.method === "POST" && url.pathname === "/v1/auth/logout") {
       const token = (req.headers.authorization || "").slice(7);
       await pool.query("UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL", [tokenDigest(token)]);
@@ -773,13 +948,38 @@ const server = createServer(async (req, res) => {
 
     // Small JSON sync records with optimistic version checks. This is not file sync.
     if (req.method === "GET" && url.pathname === "/v1/sync/items") {
+      let limit;
+      let cursor;
+      let snapshotAt;
+      try {
+        limit = parseSyncLimit(url.searchParams.get("limit"));
+        const rawCursor = url.searchParams.get("cursor");
+        cursor = rawCursor === null ? null : decodeSyncCursor(rawCursor);
+        snapshotAt = cursor?.snapshotAt ?? null;
+      } catch (error) {
+        return send(res, 400, { error: error.message });
+      }
+      if (!snapshotAt) {
+        const snapshot = await pool.query(
+          `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS snapshot_at`
+        );
+        snapshotAt = snapshot.rows[0].snapshot_at;
+      }
       const result = await pool.query(
-        `SELECT item_key, payload, version, deleted, updated_at
-           FROM sync_items WHERE account_id = $1
-          ORDER BY updated_at DESC LIMIT 500`,
-        [account.id]
+        `SELECT item_key, payload, version, deleted,
+                 to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
+           FROM sync_items
+          WHERE account_id = $1
+            AND updated_at <= $2::timestamptz
+            AND ($3::timestamptz IS NULL OR (updated_at, item_key) < ($3::timestamptz, $4::text))
+          ORDER BY updated_at DESC, item_key DESC
+          LIMIT $5`,
+        [account.id, snapshotAt, cursor?.updatedAt ?? null, cursor?.itemKey ?? null, limit + 1]
       );
-      return send(res, 200, { items: result.rows });
+      const hasMore = result.rows.length > limit;
+      const items = hasMore ? result.rows.slice(0, limit) : result.rows;
+      const nextCursor = hasMore && items.length ? encodeSyncCursor(items[items.length - 1], snapshotAt) : null;
+      return send(res, 200, { items, nextCursor, hasMore, snapshotAt });
     }
 
     const syncMatch = url.pathname.match(/^\/v1\/sync\/items\/([a-zA-Z0-9._-]{1,100})$/);
@@ -958,30 +1158,45 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/v1/devices") {
       const body = await readJson(req);
-      const allowedTypes = ["phone", "tablet", "computer", "watch", "earbuds", "other"];
-      if (typeof body.deviceName !== "string" || body.deviceName.trim().length < 1 ||
-          body.deviceName.trim().length > 60 || !allowedTypes.includes(body.deviceType) ||
-          typeof body.platform !== "string" || body.platform.trim().length < 1 || body.platform.length > 40) {
-        return send(res, 400, { error: "Datos del dispositivo no válidos." });
+      if (!validDeviceInput(body)) return send(res, 400, { error: "Datos del dispositivo no válidos." });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        // Lock the account row so two first-device registrations cannot race.
+        await client.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [account.id]);
+        const existingDevices = await client.query(
+          "SELECT 1 FROM devices WHERE account_id = $1 AND revoked_at IS NULL LIMIT 1",
+          [account.id]
+        );
+        if (!canRegisterInitialDevice(account.device_id, existingDevices.rowCount)) {
+          await client.query("ROLLBACK");
+          return send(res, 409, { error: "Esta cuenta ya tiene un dispositivo o la sesión ya está vinculada. Para añadir otro, utiliza el emparejamiento aprobado." });
+        }
+        const result = await client.query(
+          `INSERT INTO devices (account_id, device_name, device_type, platform)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, device_name, device_type, platform, created_at, last_seen_at`,
+          [account.id, body.deviceName.trim(), body.deviceType, body.platform.trim()]
+        );
+        const bound = await client.query(
+          "UPDATE sessions SET device_id = $2 WHERE id = $1 AND account_id = $3 AND device_id IS NULL AND revoked_at IS NULL RETURNING id",
+          [account.session_id, result.rows[0].id, account.id]
+        );
+        if (!bound.rowCount) {
+          await client.query("ROLLBACK");
+          return send(res, 409, { error: "La sesión ya no puede vincularse a este dispositivo. Vuelve a iniciar sesión." });
+        }
+        await auditSecurityEvent(client, account.id, "device.initial_registered", req, {
+          deviceId: result.rows[0].id
+        });
+        await client.query("COMMIT");
+        return send(res, 201, { device: result.rows[0] });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
       }
-      const existingDevices = await pool.query(
-        "SELECT 1 FROM devices WHERE account_id = $1 AND revoked_at IS NULL LIMIT 1",
-        [account.id]
-      );
-      if (existingDevices.rowCount) {
-        return send(res, 409, { error: "Esta cuenta ya tiene un dispositivo. Para añadir otro, utiliza el emparejamiento aprobado." });
-      }
-      const result = await pool.query(
-        `INSERT INTO devices (account_id, device_name, device_type, platform)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, device_name, device_type, platform, created_at, last_seen_at`,
-        [account.id, body.deviceName.trim(), body.deviceType, body.platform.trim()]
-      );
-      await pool.query(
-        "UPDATE sessions SET device_id = $2 WHERE id = $1 AND account_id = $3 AND device_id IS NULL",
-        [account.session_id, result.rows[0].id, account.id]
-      );
-      return send(res, 201, { device: result.rows[0] });
     }
 
     const revokeMatch = url.pathname.match(/^\/v1\/devices\/([0-9a-f-]{36})\/revoke$/i);

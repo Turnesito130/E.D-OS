@@ -148,3 +148,13 @@ CREATE TABLE IF NOT EXISTS app_credentials (
   UNIQUE (account_id, app_id)
 );
 CREATE INDEX IF NOT EXISTS app_credentials_active_idx ON app_credentials(token_hash) WHERE revoked_at IS NULL;
+
+
+-- Lock pairing requests after repeated invalid approval codes.
+ALTER TABLE pairing_requests
+  ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pairing_requests
+  DROP CONSTRAINT IF EXISTS pairing_requests_failed_attempts_check;
+ALTER TABLE pairing_requests
+  ADD CONSTRAINT pairing_requests_failed_attempts_check
+  CHECK (failed_attempts BETWEEN 0 AND 5);

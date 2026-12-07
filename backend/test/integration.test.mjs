@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -48,6 +49,13 @@ async function waitForServer() {
 
 test("API integration: accounts, device pairing, sync isolation and revocation", async t => {
   await pool.query(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
+  for (const migration of [
+    "001_eden_id_google_oidc.sql",
+    "002_pairing_attempt_limits.sql",
+    "003_password_reset_throttles.sql"
+  ]) {
+    await pool.query(await readFile(new URL("../migrations/" + migration, import.meta.url), "utf8"));
+  }
   const fixture = createS3ProtocolFixture();
   mockS3Server = fixture.server;
   await new Promise((resolve, reject) => {
@@ -59,9 +67,11 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     cwd: new URL("..", import.meta.url),
     env: {
       ...process.env, PORT: String(port), DATABASE_URL: databaseUrl, CORS_ORIGINS: "https://example.test",
+      EDEN_API_RATE_LIMIT: "100",
       S3_ENDPOINT: "http://127.0.0.1:4566", S3_BUCKET: "ed-test",
       S3_ACCESS_KEY_ID: "test-access-key", S3_SECRET_ACCESS_KEY: "test-secret-key",
-      S3_REGION: "us-east-1"
+      S3_REGION: "us-east-1", RESEND_API_KEY: "test-resend-key",
+      EDEN_ID_FROM_EMAIL: "no-reply@example.test", EDEN_ID_PUBLIC_URL: "https://example.test"
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -72,7 +82,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     if (child && child.exitCode === null) child.kill("SIGTERM");
     if (child) await Promise.race([once(child, "exit"), new Promise(resolve => setTimeout(resolve, 2000))]);
     if (mockS3Server?.listening) await new Promise(resolve => mockS3Server.close(resolve));
-    await pool.query("TRUNCATE pairing_requests, sync_items, devices, sessions, accounts CASCADE");
+    await pool.query("TRUNCATE eden_password_reset_throttles, pairing_requests, sync_items, devices, sessions, accounts CASCADE");
     await pool.end();
   });
   await waitForServer();
@@ -84,8 +94,47 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   const token = registered.data.session.token;
   assert.ok(token);
   assert.equal((await request("/v1/account/me", { token })).status, 200);
+
+  const deniedExport = await request("/v1/account/export", {
+    method: "POST", token, body: { password: "wrong-password" }
+  });
+  assert.equal(deniedExport.status, 401);
+  const accountExport = await request("/v1/account/export", {
+    method: "POST", token, body: { password }
+  });
+  assert.equal(accountExport.status, 200);
+  assert.equal(accountExport.data.format, "eden-id-account-export-v1");
+  assert.equal(accountExport.data.account.email, email);
+  assert.ok(Array.isArray(accountExport.data.data.devices));
+  assert.ok(Array.isArray(accountExport.data.data.sessions));
+  assert.ok(Array.isArray(accountExport.data.data.syncItems));
+  assert.ok(Array.isArray(accountExport.data.data.securityEvents));
+  assert.equal("password_hash" in accountExport.data, false);
+  assert.equal("token" in accountExport.data.data.sessions[0] || false, false);
   assert.equal((await request("/v1/auth/login", { method: "POST", body: { email, password: "incorrect-password" } })).status, 401);
   assert.equal((await request("/v1/auth/register", { method: "POST", body: { email, password } })).status, 409);
+
+  // Recovery responses do not reveal account existence, and the shared DB
+  // cooldown canonicalizes email addresses without storing the address itself.
+  const recoveryEmail = `unknown-1796651950380@example.test`;
+  const recoveryOne = await request("/v1/auth/password-reset/request", {
+    method: "POST", body: { email: recoveryEmail }
+  });
+  const recoveryTwo = await request("/v1/auth/password-reset/request", {
+    method: "POST", body: { email: recoveryEmail.toUpperCase() }
+  });
+  assert.equal(recoveryOne.status, 202);
+  assert.equal(recoveryTwo.status, 202);
+  assert.deepEqual(recoveryOne.data, recoveryTwo.data);
+  const throttleRows = await pool.query(
+    "SELECT email_hash FROM eden_password_reset_throttles WHERE email_hash = $1",
+    [createHash("sha256").update(recoveryEmail).digest("hex")]
+  );
+  assert.equal(throttleRows.rowCount, 1);
+  assert.match(throttleRows.rows[0].email_hash, /^[a-f0-9]{64}$/);
+  assert.equal((await request("/v1/auth/password-reset/complete", {
+    method: "POST", body: { token: "x".repeat(43), password }
+  })).status, 410);
 
   const first = await request("/v1/devices", {
     method: "POST", token,
@@ -117,6 +166,27 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     body: { requestId: pairing.data.requestId, pairingCode: wrongCode, approvedByDeviceId: firstDeviceId }
   });
   assert.equal(badCode.status, 404);
+
+  const lockedPairing = await request("/v1/pairing/requests", {
+    method: "POST",
+    body: { deviceName: "Intento bloqueado", deviceType: "tablet", platform: "android" }
+  });
+  assert.equal(lockedPairing.status, 201);
+  await pool.query("UPDATE pairing_requests SET failed_attempts = 4 WHERE id = $1", [lockedPairing.data.requestId]);
+  const wrongFifthCode = String((Number(lockedPairing.data.pairingCode) + 1) % 100_000_000).padStart(8, "0");
+  const fifthFailure = await request("/v1/pairing/approve", {
+    method: "POST", token,
+    body: { requestId: lockedPairing.data.requestId, pairingCode: wrongFifthCode, approvedByDeviceId: firstDeviceId }
+  });
+  assert.equal(fifthFailure.status, 404);
+  const lockedState = await pool.query("SELECT status, failed_attempts FROM pairing_requests WHERE id = $1", [lockedPairing.data.requestId]);
+  assert.equal(lockedState.rows[0].status, "rejected");
+  assert.equal(lockedState.rows[0].failed_attempts, 5);
+  const lockedClaim = await request("/v1/pairing/claim", {
+    method: "POST",
+    body: { requestId: lockedPairing.data.requestId, pollSecret: lockedPairing.data.pollSecret }
+  });
+  assert.equal(lockedClaim.status, 410);
 
   const approved = await request("/v1/pairing/approve", {
     method: "POST", token,
@@ -190,6 +260,44 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.equal((await request("/v1/sync/items/preferences", {
     method: "PUT", token, body: { expectedVersion: 0, payload: { theme: "resurrected" } }
   })).status, 409);
+
+  // A multi-page read is pinned to one database snapshot. An item changed
+  // after page one is deferred to the next sync instead of being skipped or
+  // appearing twice in the current snapshot.
+  const syncOwner = await pool.query("SELECT id FROM accounts WHERE email = $1", [email]);
+  await pool.query(
+    `INSERT INTO sync_items (account_id, item_key, payload, version, deleted, updated_at)
+     SELECT $1, 'page-' || g::text, jsonb_build_object('n', g), 1, false,
+            now() - (g::text || ' milliseconds')::interval
+       FROM generate_series(1, 205) AS g`,
+    [syncOwner.rows[0].id]
+  );
+  const firstPage = await request("/v1/sync/items?limit=100", { token });
+  assert.equal(firstPage.status, 200);
+  assert.equal(firstPage.data.items.length, 100);
+  assert.equal(firstPage.data.hasMore, true);
+  assert.ok(firstPage.data.snapshotAt);
+  await pool.query(
+    "UPDATE sync_items SET payload = $3::jsonb, version = version + 1, updated_at = now() WHERE account_id = $1 AND item_key = $2",
+    [syncOwner.rows[0].id, "page-205", JSON.stringify({ n: 205, changedAfterSnapshot: true })]
+  );
+  const snapshotItems = [...firstPage.data.items];
+  let pageCursor = firstPage.data.nextCursor;
+  while (pageCursor) {
+    const nextPage = await request("/v1/sync/items?limit=100&cursor=" + encodeURIComponent(pageCursor), { token });
+    assert.equal(nextPage.status, 200);
+    assert.equal(nextPage.data.snapshotAt, firstPage.data.snapshotAt);
+    snapshotItems.push(...nextPage.data.items);
+    pageCursor = nextPage.data.nextCursor;
+  }
+  const snapshotKeys = snapshotItems.map(item => item.item_key);
+  assert.equal(new Set(snapshotKeys).size, snapshotKeys.length);
+  assert.equal(snapshotKeys.includes("page-205"), false);
+  assert.equal(snapshotItems.length, 205); // 205 generated records + one existing tombstone - one deferred update
+  const nextSnapshot = await request("/v1/sync/items?limit=500", { token });
+  assert.ok(nextSnapshot.data.items.some(item =>
+    item.item_key === "page-205" && item.payload.changedAfterSnapshot === true
+  ));
 
   const other = await request("/v1/auth/register", {
     method: "POST", body: { email: `other-${Date.now()}@example.test`, password }
@@ -334,6 +442,32 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.equal(revokedDevice.data.revokedSessions, 1);
   assert.equal((await request("/v1/account/me", { token })).status, 401);
   assert.equal((await request("/v1/devices", { token: secondToken })).data.devices.length, 1);
+
+  // Session inventory identifies linked devices and "revoke others" preserves
+  // only the session that explicitly requested the operation.
+  const extraSessionToken = "test-extra-session-token-for-revoke-others-000000000000";
+  const owner = await pool.query("SELECT id FROM accounts WHERE email = $1", [email]);
+  await pool.query(
+    "INSERT INTO sessions (account_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')",
+    [owner.rows[0].id, createHash("sha256").update(extraSessionToken).digest("hex")]
+  );
+  const sessionsBeforeRevoke = await request("/v1/security/sessions", { token: secondToken });
+  assert.equal(sessionsBeforeRevoke.status, 200);
+  assert.ok(sessionsBeforeRevoke.data.sessions.some(session =>
+    session.current && session.device_name === "Segundo dispositivo"
+  ));
+  assert.ok(sessionsBeforeRevoke.data.sessions.some(session => !session.current));
+  const revokeOthers = await request("/v1/security/sessions/revoke-others", {
+    method: "POST", token: secondToken
+  });
+  assert.equal(revokeOthers.status, 200);
+  assert.equal(revokeOthers.data.revokedSessions, 1);
+  assert.equal((await request("/v1/account/me", { token: secondToken })).status, 200);
+  assert.equal((await request("/v1/account/me", { token: extraSessionToken })).status, 401);
+  const sessionsAfterRevoke = await request("/v1/security/sessions", { token: secondToken });
+  assert.equal(sessionsAfterRevoke.data.sessions.length, 1);
+  assert.equal(sessionsAfterRevoke.data.sessions[0].current, true);
+
   assert.equal((await request("/v1/auth/logout", { method: "POST", token: secondToken })).status, 200);
   assert.equal((await request("/v1/account/me", { token: secondToken })).status, 401);
 });

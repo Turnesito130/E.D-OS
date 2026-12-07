@@ -4,6 +4,8 @@
   const CACHE_KEY = 'ed-os-sync-cache-v1';
   const MAX_ITEMS = 500;
   const MAX_PAYLOAD_BYTES = 12_000;
+  // Keep each localStorage record below typical browser quota pressure.
+  const MAX_LOCAL_STORE_BYTES = 2 * 1024 * 1024;
   const KEY_PATTERN = /^[a-zA-Z0-9._-]{1,100}$/;
 
   function read(storage = window.localStorage, storageKey = STORAGE_KEY) {
@@ -32,7 +34,9 @@
     if (!cache || typeof cache !== 'object' || Array.isArray(cache) ||
         Object.keys(cache).length > MAX_ITEMS) return false;
     try {
-      storage.setItem(storageKey, JSON.stringify(cache));
+      const serialized = JSON.stringify(cache);
+      if (new TextEncoder().encode(serialized).length > MAX_LOCAL_STORE_BYTES) return false;
+      storage.setItem(storageKey, serialized);
       return true;
     } catch (_) {
       return false;
@@ -43,7 +47,9 @@
     if (!queue || typeof queue !== 'object' || Array.isArray(queue)) return false;
     if (Object.keys(queue).length > MAX_ITEMS) return false;
     try {
-      storage.setItem(storageKey, JSON.stringify(queue));
+      const serialized = JSON.stringify(queue);
+      if (new TextEncoder().encode(serialized).length > MAX_LOCAL_STORE_BYTES) return false;
+      storage.setItem(storageKey, serialized);
       return true;
     } catch (_) {
       return false;
@@ -80,6 +86,27 @@
     return delete queue[key];
   }
 
+  // Remove only the exact change that was sent. A newer edit for the same key
+  // may have been queued while the network request was in flight.
+  function removeIfUnchanged(queue, key, expected) {
+    if (!queue || typeof queue !== 'object' ||
+        !Object.prototype.hasOwnProperty.call(queue, key) ||
+        !expected || typeof expected !== 'object') return false;
+    const current = queue[key];
+    if (!current || typeof current !== 'object') return false;
+    let currentPayload, expectedPayload;
+    try {
+      currentPayload = JSON.stringify(current.payload);
+      expectedPayload = JSON.stringify(expected.payload);
+    } catch (_) {
+      return false;
+    }
+    if (current.expectedVersion !== expected.expectedVersion ||
+        current.updatedAt !== expected.updatedAt ||
+        currentPayload !== expectedPayload) return false;
+    return delete queue[key];
+  }
+
   function markConflict(queue, key, currentVersion, message) {
     if (!queue || typeof queue !== 'object' || !Object.prototype.hasOwnProperty.call(queue, key)) return false;
     queue[key].conflict = true;
@@ -89,6 +116,6 @@
   }
 
   window.EDOSyncQueue = Object.freeze({
-    read, write, readCache, writeCache, enqueue, remove, markConflict, STORAGE_KEY, CACHE_KEY, MAX_ITEMS, MAX_PAYLOAD_BYTES
+    read, write, readCache, writeCache, enqueue, remove, removeIfUnchanged, markConflict, STORAGE_KEY, CACHE_KEY, MAX_ITEMS, MAX_PAYLOAD_BYTES, MAX_LOCAL_STORE_BYTES
   });
 })();
