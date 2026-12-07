@@ -119,3 +119,14 @@ La integración backend se ha validado en GitHub Actions: `npm run check` y `npm
 - Se añadieron pruebas unitarias para la regla de aprobación y se incorporaron a `npm run check`.
 
 **Límite importante que sigue pendiente:** una nueva sesión de contraseña no se vincula automáticamente a un dispositivo existente. Para permitir aprobaciones seguras tras volver a iniciar sesión, hace falta un mecanismo de vinculación de dispositivo resistente a suplantación (preferiblemente passkeys/WebAuthn o credenciales de dispositivo protegidas), con recuperación y revocación. No se debe resolver confiando en un UUID enviado por el navegador. También faltan pruebas reales de navegador/dispositivo, despliegue HTTPS, límites distribuidos, cifrado de extremo a extremo y auditoría externa. Este PR es una mejora de seguridad, no una certificación 10/10 ni autorización para datos reales.
+
+
+## Paginación incremental de sincronización (endurecimiento)
+
+- `GET /v1/sync/items` acepta `limit` (1–500; por defecto 100) y un cursor opaco `cursor`.
+- La ordenación usa conjuntamente `updated_at` e `item_key`, de modo que varios registros con la misma marca temporal no se saltan entre páginas.
+- La respuesta incluye `hasMore` y `nextCursor`. El cliente debe seguir solicitando páginas hasta que `hasMore` sea falso.
+- Cada consulta sigue filtrando por la cuenta autenticada; el cursor solo controla la posición de lectura y no concede acceso a otra cuenta.
+- Se añadieron pruebas unitarias para el formato, validación y límites del cursor.
+
+Esta mejora resuelve el límite silencioso de 500 registros en una única descarga. No es todavía sincronización offline completa: siguen pendientes el diario de cambios duradero, reintentos, resolución de conflictos en cliente y pruebas end-to-end con varios dispositivos.
