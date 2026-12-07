@@ -3,6 +3,8 @@
 #define PAGE_ENTRIES 512U
 #define PAGE_SIZE 4096ULL
 #define PAGE_HUGE 0x080ULL
+#define USER_ADDRESS_MAX 0x00007fffffffffffULL
+#define KERNEL_PML4_FIRST 256U
 #define ALLOWED_FLAGS (EDOS_PAGE_PRESENT | EDOS_PAGE_WRITE | EDOS_PAGE_USER | \
                        EDOS_PAGE_PWT | EDOS_PAGE_PCD | EDOS_PAGE_GLOBAL | EDOS_PAGE_NX)
 
@@ -27,6 +29,7 @@ int edos_paging_init(edos_paging_space_t *space,
                      void *opaque) {
     if (!space || !alloc_page || !phys_to_virt) return 0;
     space->initialized = 0;
+    space->kernel_half_shared = 0;
     space->alloc_page = alloc_page;
     space->phys_to_virt = phys_to_virt;
     space->opaque = opaque;
@@ -41,7 +44,6 @@ int edos_paging_init(edos_paging_space_t *space,
     return 1;
 }
 
-
 int edos_paging_adopt(edos_paging_space_t *space, ed_u64 root_physical,
                       edos_paging_alloc_fn alloc_page,
                       edos_paging_phys_to_virt_fn phys_to_virt, void *opaque) {
@@ -54,6 +56,29 @@ int edos_paging_adopt(edos_paging_space_t *space, ed_u64 root_physical,
     space->phys_to_virt = phys_to_virt;
     space->opaque = opaque;
     space->initialized = 1;
+    space->kernel_half_shared = 0;
+    return 1;
+}
+
+int edos_paging_create_user_space(edos_paging_space_t *user_space,
+                                  const edos_paging_space_t *kernel_space) {
+    if (!user_space || !kernel_space || user_space == kernel_space ||
+        !kernel_space->initialized) return 0;
+    if (!edos_paging_init(user_space, kernel_space->alloc_page,
+                          kernel_space->phys_to_virt, kernel_space->opaque))
+        return 0;
+    ed_u64 *kernel_root = kernel_space->phys_to_virt(
+        kernel_space->root_physical, kernel_space->opaque);
+    ed_u64 *user_root = user_space->phys_to_virt(
+        user_space->root_physical, user_space->opaque);
+    if (!kernel_root || !user_root) {
+        user_space->initialized = 0;
+        return 0;
+    }
+    /* Share only high-half kernel subtrees, and force the top-level user bit off. */
+    for (unsigned int i = KERNEL_PML4_FIRST; i < PAGE_ENTRIES; ++i)
+        user_root[i] = kernel_root[i] & ~EDOS_PAGE_USER;
+    user_space->kernel_half_shared = 1;
     return 1;
 }
 
@@ -99,8 +124,8 @@ int edos_paging_map_4k(edos_paging_space_t *space, ed_u64 va,
         (pa & ~EDOS_PAGE_ADDRESS_MASK) || !(flags & EDOS_PAGE_PRESENT) ||
         (flags & ~ALLOWED_FLAGS)) return 0;
     int user = (flags & EDOS_PAGE_USER) != 0;
-    /* User mappings must stay in the lower canonical half; never expose the kernel half. */
-    if (user && va > 0x00007fffffffffffULL) return 0;
+    if ((user && va > USER_ADDRESS_MAX) ||
+        (space->kernel_half_shared && va > USER_ADDRESS_MAX)) return 0;
     ed_u64 *table = space->phys_to_virt(space->root_physical, space->opaque);
     if (!table) return 0;
     const unsigned int indexes[3] = {
@@ -146,7 +171,8 @@ int edos_paging_translate(const edos_paging_space_t *space,
 int edos_paging_unmap_4k(edos_paging_space_t *space, ed_u64 va,
                          ed_u64 *physical_out) {
     if (!space || !space->initialized || !canonical_address(va) ||
-        (va & (PAGE_SIZE - 1ULL))) return 0;
+        (va & (PAGE_SIZE - 1ULL)) ||
+        (space->kernel_half_shared && va > USER_ADDRESS_MAX)) return 0;
     ed_u64 *table = space->phys_to_virt(space->root_physical, space->opaque);
     if (!table) return 0;
     const unsigned int indexes[4] = {
