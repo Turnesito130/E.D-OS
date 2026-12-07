@@ -141,3 +141,10 @@ Esta mejora evita truncar colecciones grandes al descargar una sola página. No 
 - Para bases de datos existentes, aplicar `backend/migrations/002_pairing_attempt_limits.sql`. En bases nuevas, el esquema principal también incluye la columna y su restricción.
 
 Este control reduce el riesgo de adivinar el código de emparejamiento, pero no sustituye un límite distribuido de peticiones ni una credencial de dispositivo resistente a phishing. La vinculación persistente tras un inicio de sesión nuevo sigue pendiente.
+
+
+## Protección adicional del inicio de sesión
+
+- Las cuentas inexistentes o suspendidas realizan también una verificación scrypt contra un hash ficticio aleatorio generado al arrancar el backend.
+- Esto reduce la diferencia temporal entre un correo inexistente y una contraseña incorrecta, evitando una vía sencilla de enumeración de cuentas por tiempo de respuesta.
+- No sustituye límites distribuidos, MFA/passkeys ni una auditoría de seguridad independiente.
