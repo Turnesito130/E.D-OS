@@ -50,6 +50,10 @@ footer{font-size:10px;color:#a1a8b1;text-align:center;padding:20px}
 <div class="row" style="justify-content:space-between"><h2>Sesiones activas</h2><div class="row"><button id="revokeOtherSessions">Cerrar las demás sesiones</button><button id="refreshSecurity">Actualizar seguridad</button></div></div>
 <div id="securitySessions" class="muted">Cargando sesiones…</div>
 <hr style="border:0;border-top:1px solid #eef0f3;margin:18px 0">
+<h2>Exportar datos de tu cuenta</h2>
+<p class="muted">Descarga una copia JSON de tu perfil, dispositivos, sesiones, sincronización, permisos, actividad y metadatos de Eden Cloud. Se requiere tu contraseña actual. No incluye credenciales ni el contenido binario de archivos.</p>
+<button id="exportAccount">Preparar y descargar mis datos</button><div class="status" id="exportStatus" aria-live="polite"></div>
+<hr style="border:0;border-top:1px solid #eef0f3;margin:18px 0">
 <h2>Cambiar contraseña</h2>
 <div class="row"><div class="field"><label>Contraseña actual</label><input id="currentPassword" type="password" autocomplete="current-password"></div><div class="field"><label>Nueva contraseña (12–200 caracteres)</label><input id="newPassword" type="password" autocomplete="new-password"></div></div>
 <button class="primary" id="changePassword">Actualizar contraseña</button><div class="status" id="securityStatus" aria-live="polite"></div>
@@ -404,6 +408,20 @@ $('saveAppPermissions').onclick=async()=>{
     status('appPermissionStatus','Permisos guardados. Las capacidades no marcadas permanecen denegadas.');
     await refreshAppSecurity();
   } catch(error) { status('appPermissionStatus',error.message); }
+};
+$('exportAccount').onclick=async()=>{
+  const password=prompt('Por seguridad, confirma tu contraseña actual de Eden ID:');
+  if(password===null)return;
+  try {
+    const {data}=await call('/v1/account/export',{method:'POST',body:JSON.stringify({password})});
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url; link.download='eden-id-export-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.append(link); link.click(); link.remove();
+    URL.revokeObjectURL(url);
+    status('exportStatus','Exportación preparada. Guarda el archivo en un lugar privado.');
+  } catch(error) { status('exportStatus',error.message); }
 };
 $('changePassword').onclick=async()=>{
   try {
