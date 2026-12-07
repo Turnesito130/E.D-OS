@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { decodeSyncCursor, encodeSyncCursor, parseSyncLimit } from "./sync-core.mjs";
 
 test("sync cursor round-trips timestamp and item key", () => {
-  const item = { item_key: "settings.theme", updated_at: new Date("2026-12-07T10:30:00.000Z") };
+  const item = { item_key: "settings.theme", updated_at: "2026-12-07T10:30:00.123456Z" };
   assert.deepEqual(decodeSyncCursor(encodeSyncCursor(item)), {
-    updatedAt: "2026-12-07T10:30:00.000Z",
+    updatedAt: "2026-12-07T10:30:00.123456Z",
     itemKey: "settings.theme"
   });
 });
