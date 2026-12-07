@@ -275,7 +275,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.equal(firstPage.data.hasMore, true);
   assert.ok(firstPage.data.snapshotAt);
   await pool.query(
-    "UPDATE sync_items SET payload = $3::jsonb, version = version + 1, updated_at = now() + interval '1 second' WHERE account_id = $1 AND item_key = $2",
+    "UPDATE sync_items SET payload = $3::jsonb, version = version + 1, updated_at = now() WHERE account_id = $1 AND item_key = $2",
     [syncOwner.rows[0].id, "page-205", JSON.stringify({ n: 205, changedAfterSnapshot: true })]
   );
   const snapshotItems = [...firstPage.data.items];
