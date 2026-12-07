@@ -33,7 +33,7 @@ ed_u64 edos_task_create(edos_scheduler_t *s, void (*entry)(void), void *stack) {
     if (!s || !s->initialized || !entry) return 0;
     for (unsigned int i = 0; i < EDOS_SCHEDULER_MAX_TASKS; ++i) {
         edos_task_t *t = &s->tasks[i];
-        if (t->state == EDOS_TASK_UNUSED || t->state == EDOS_TASK_EXITED) {
+        if (t->state == EDOS_TASK_UNUSED) {
             ed_u64 id = s->next_id++;
             if (!id) id = s->next_id++;
             if (!s->next_id) s->next_id = 1;
@@ -64,6 +64,35 @@ int edos_task_set_state(edos_scheduler_t *s, ed_u64 id, edos_task_state_t state)
         s->current_id = 0;
     }
     task->state = state;
+    return 1;
+}
+
+
+/*
+ * Reaping is deliberately separate from exit: the scheduler owns task metadata,
+ * not the stack or address-space frames. The process manager must release those
+ * resources before asking the scheduler to make the slot reusable.
+ */
+int edos_task_reap(edos_scheduler_t *s, ed_u64 id) {
+    if (!s || !s->initialized || !id || s->current_id == id) return 0;
+    edos_task_t *task = find_task(s, id);
+    if (!task || task->state != EDOS_TASK_EXITED) return 0;
+
+    task->id = 0;
+    task->state = EDOS_TASK_UNUSED;
+    task->entry = (void (*)(void))0;
+    task->stack = (void *)0;
+    task->context.rsp = 0;
+    task->context.rbx = 0;
+    task->context.rbp = 0;
+    task->context.r12 = 0;
+    task->context.r13 = 0;
+    task->context.r14 = 0;
+    task->context.r15 = 0;
+    task->context.rip = 0;
+    task->context_ready = 0;
+    task->interrupt_frame = (void *)0;
+    task->interrupt_context_ready = 0;
     return 1;
 }
 
