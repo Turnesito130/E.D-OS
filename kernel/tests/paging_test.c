@@ -6,10 +6,17 @@
 #define TEST_PAGES 32U
 static ed_u64 pages[TEST_PAGES][512];
 static unsigned int allocated;
+static unsigned int freed_pages;
 static ed_u64 alloc_page(void *opaque) {
     (void)opaque;
     if (allocated >= TEST_PAGES) return EDOS_PAGING_INVALID;
     return (ed_u64)(allocated++) * 4096ULL;
+}
+static int free_page(ed_u64 physical, void *opaque) {
+    (void)opaque;
+    if ((physical & 4095ULL) || physical / 4096ULL >= TEST_PAGES) return 0;
+    ++freed_pages;
+    return 1;
 }
 static ed_u64 *phys_to_virt(ed_u64 physical, void *opaque) {
     (void)opaque;
@@ -71,6 +78,11 @@ int main(void) {
     assert(unmapped == 0xc000);
     assert(edos_paging_unmap_4k(&user_space, user_va, &unmapped));
     assert(unmapped == 0xb000);
+    assert(edos_paging_release_user_tables(&user_space, free_page, 0));
+    assert(freed_pages == 4U);
+    assert(!user_space.initialized && user_space.root_physical == 0);
+    assert(!edos_paging_translate(&user_space, user_va, &translated, 0));
+    assert(edos_paging_translate(&space, va, &translated, 0) && translated == 0x9000);
     assert(edos_paging_unmap_4k(&space, va, &unmapped));
     assert(unmapped == 0x9000);
     assert(!edos_paging_translate(&space, va, &translated, 0));
