@@ -52,13 +52,25 @@ int main(void) {
     assert(current && current->id == b);
     assert(edos_task_set_state(&s, b, EDOS_TASK_EXITED));
     assert(edos_scheduler_validate(&s));
-    assert(edos_task_create(&s, task_a, 0) != 0);
-    assert(edos_scheduler_validate(&s));
+    /* EXITED slots are retained until explicit reap; creation must not overwrite them. */
+    ed_u64 c = edos_task_create(&s, task_a, 0);
+    assert(c && c != a && c != b);
+    assert(s.tasks[1].id == b && s.tasks[1].state == EDOS_TASK_EXITED);
     assert(edos_task_set_state(&s, a, EDOS_TASK_EXITED));
-    edos_task_t *reused = edos_scheduler_schedule(&s);
-    assert(reused && reused->state == EDOS_TASK_RUNNING);
-    assert(edos_task_set_state(&s, reused->id, EDOS_TASK_EXITED));
+    edos_task_t *next = edos_scheduler_schedule(&s);
+    assert(next && next->id == c && next->state == EDOS_TASK_RUNNING);
+    assert(edos_task_set_state(&s, c, EDOS_TASK_EXITED));
     assert(edos_scheduler_schedule(&s) == 0);
+    assert(edos_scheduler_validate(&s));
+    assert(!edos_task_reap(&s, 9999));
+    assert(edos_task_reap(&s, b));
+    assert(edos_task_reap(&s, a));
+    assert(edos_task_reap(&s, c));
+    assert(!edos_task_reap(&s, c));
+    assert(edos_scheduler_validate(&s));
+    ed_u64 reused_id = edos_task_create(&s, task_b, 0);
+    assert(reused_id && reused_id != a && reused_id != b && reused_id != c);
+    assert(s.tasks[0].id == reused_id && s.tasks[0].state == EDOS_TASK_READY);
     assert(edos_scheduler_validate(&s));
 
     edos_scheduler_init(&run_scheduler);
