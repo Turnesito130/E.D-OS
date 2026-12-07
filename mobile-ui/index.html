@@ -103,18 +103,15 @@ body{background:radial-gradient(ellipse at 12% 8%,#e9e5dc 0,transparent 38%),rad
 .location-card{background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(246,247,241,.76))}
 .widget,.choice{backdrop-filter:blur(18px)}
 
-/* Bienvenida: solo el mensaje, trazado como escritura a mano. */
-#welcome{position:absolute;justify-content:center;align-items:center;text-align:center;padding:35px 20px 70px;background:#f8f7f2;touch-action:none;overflow:hidden}
+/* Pantalla inicial: únicamente la frase, escrita a mano en pantalla. */
+#welcome{position:absolute;inset:0;justify-content:center;align-items:center;text-align:center;padding:24px;background:#f8f7f2;touch-action:none;overflow:hidden}
 #welcome .welcome-lettering{display:block;width:min(94%,340px);height:auto;overflow:visible}
-#welcome .write-line{font-family:"Segoe Script","Brush Script MT","URW Chancery L",cursive;font-size:48px;font-style:italic;font-weight:400;fill:transparent;stroke:#34443a;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:620;stroke-dashoffset:620;animation:letter-write 2.7s ease forwards}
-#welcome .line-two{font-size:51px;stroke-dasharray:420;stroke-dashoffset:420;animation-delay:.72s}
-@keyframes letter-write{0%{stroke-dashoffset:620;fill:transparent}76%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
-#welcome .line-two{animation-name:letter-write-short}
-@keyframes letter-write-short{0%{stroke-dashoffset:420;fill:transparent}76%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
-#welcome .welcome-swipe{position:absolute;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;width:46px;height:5px;border-radius:8px;background:#8e9b90;transform:translateX(-50%);opacity:.8}
+#welcome .write-line{font-family:"Segoe Print","Bradley Hand","Comic Sans MS",cursive;font-size:49px;font-style:italic;font-weight:400;fill:transparent;stroke:#34443a;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:900;stroke-dashoffset:900;animation:letter-write 2.4s ease forwards}
+#welcome .line-two{font-size:52px;stroke-dasharray:600;stroke-dashoffset:600;animation-name:letter-write-short;animation-delay:.75s}
+@keyframes letter-write{0%{stroke-dashoffset:900;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
+@keyframes letter-write-short{0%{stroke-dashoffset:600;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
 #screen:has(#welcome.active){background:#f8f7f2}
-#phone,#screen{touch-action:none}
-
+#phone,#screen,#welcome{touch-action:none}
 </style></head>
 <body><main class="stage"><aside class="intro"><h1>Eden <span style="font-weight:400;color:#9b927f">/</span> G-Phone</h1><p>Una experiencia móvil serena, cuidada hasta el último detalle.</p><p class="tiny">Prototipo interactivo. Las funciones de red, cuentas, llamadas y transferencia siguen siendo demostraciones visuales.</p><span class="pill">EDEN · MOBILE EXPERIENCE</span></aside>
 <div class="phone" id="phone"><div class="screen" id="screen">
@@ -125,7 +122,6 @@ body{background:radial-gradient(ellipse at 12% 8%,#e9e5dc 0,transparent 38%),rad
   <text class="write-line line-one" x="180" y="62" text-anchor="middle" textLength="285" lengthAdjust="spacingAndGlyphs">Ya estás</text>
   <text class="write-line line-two" x="180" y="124" text-anchor="middle" textLength="190" lengthAdjust="spacingAndGlyphs">aquí</text>
 </svg>
-<div class="welcome-swipe" aria-hidden="true"></div>
 </section>
 <section class="view" id="wifi"><div class="eyebrow">Configuración · 01</div><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i></div><h2 class="section-title">Conéctate a una red</h2><p class="sub">Elige una red Wi-Fi para continuar con la configuración.</p><div class="choices" id="wifiChoices"><button class="choice selected" data-wifi="Eden_Home">◉ &nbsp; Eden_Home <small>Protegida · ▰▰▰</small></button><button class="choice" data-wifi="Casa_5G">◉ &nbsp; Casa_5G <small>Protegida · ▰▰</small></button><button class="choice" data-wifi="Invitados">◉ &nbsp; Invitados <small>Abierta · ▰</small></button></div><input class="field" id="wifiPass" type="password" placeholder="Contraseña de la red (simulada)"><p class="hint">La selección es una demostración: esta página no puede conectar el teléfono a una red Wi-Fi.</p><div class="step-footer"><button class="primary" id="wifiAccept">Aceptar</button></div></section>
 <section class="view" id="location"><div class="eyebrow">Configuración · 02</div><div class="progress"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i></div><h2 class="section-title">¿En qué país estás?</h2><p class="sub">Indica el país en el que te encuentras ahora mismo para configurar correctamente la región de tu G-Phone.</p><div class="location-card"><div class="globe">🌍</div><b>Tu ubicación · País o región</b><select class="field" id="countrySelect"><option value="ES" selected>🇪🇸 España</option><option value="FR">🇫🇷 Francia</option><option value="PT">🇵🇹 Portugal</option><option value="IT">🇮🇹 Italia</option><option value="DE">🇩🇪 Alemania</option><option value="GB">🇬🇧 Reino Unido</option><option value="US">🇺🇸 Estados Unidos</option><option value="MX">🇲🇽 México</option><option value="AR">🇦🇷 Argentina</option><option value="CO">🇨🇴 Colombia</option><option value="CL">🇨🇱 Chile</option><option value="OTHER">Otro país</option></select><p class="hint">País seleccionado: <strong id="countryChosen">🇪🇸 España</strong></p></div><p class="hint">Elige el país manualmente. G-Phone no necesita acceder al GPS para este ajuste.</p><div class="step-footer"><button class="secondary" data-go="wifi">Atrás</button><button class="primary" id="countryAccept">Aceptar</button></div></section>
@@ -177,19 +173,20 @@ function handleGesture(dx,dy,startY){if(dy < -35 && Math.abs(dy)>Math.abs(dx)*1.
 let pointerStart=null;
 const phone=$('#phone'), screenEl=$('#screen');
 phone.style.touchAction='none';screenEl.style.touchAction='none';
-/* Capturamos el inicio y el final a nivel de ventana para que el gesto no se pierda
-   si el dedo termina sobre otro elemento de la pantalla. */
-window.addEventListener('pointerdown',e=>{
-  if(!phone.contains(e.target))return;
-  pointerStart={x:e.clientX,y:e.clientY,sy:e.clientY,id:e.pointerId};
-},{capture:true,passive:true});
-window.addEventListener('pointerup',e=>{
-  if(!pointerStart||e.pointerId!==pointerStart.id)return;
-  const p=pointerStart;pointerStart=null;
-  const dx=e.clientX-p.x,dy=e.clientY-p.y;
-  if(Math.abs(dy)>24||Math.abs(dx)>24)handleGesture(dx,dy,p.sy);
-},{capture:true,passive:true});
+function beginWelcomeGesture(x,y,id){if(current!=='welcome')return;pointerStart={x,y,sy:y,id};}
+function finishWelcomeGesture(x,y,id){
+ if(!pointerStart||pointerStart.id!==id)return;
+ const p=pointerStart;pointerStart=null;
+ const dy=y-p.y,dx=x-p.x;
+ if(current==='welcome'&&dy < -28&&Math.abs(dy)>Math.abs(dx)*.8)show('wifi');
+ else handleGesture(dx,dy,p.sy);
+}
+window.addEventListener('pointerdown',e=>{if(phone.contains(e.target))beginWelcomeGesture(e.clientX,e.clientY,e.pointerId)},{capture:true,passive:true});
+window.addEventListener('pointerup',e=>finishWelcomeGesture(e.clientX,e.clientY,e.pointerId),{capture:true,passive:true});
 window.addEventListener('pointercancel',()=>{pointerStart=null},{capture:true,passive:true});
+/* Respaldo táctil para navegadores móviles que no entreguen Pointer Events correctamente. */
+window.addEventListener('touchstart',e=>{if(current!=='welcome'||!phone.contains(e.target)||!e.touches.length)return;const t=e.touches[0];beginWelcomeGesture(t.clientX,t.clientY,'touch')},{capture:true,passive:true});
+window.addEventListener('touchend',e=>{if(current!=='welcome'||!pointerStart||pointerStart.id!=='touch'||!e.changedTouches.length)return;const t=e.changedTouches[0];finishWelcomeGesture(t.clientX,t.clientY,'touch')},{capture:true,passive:true});
 const modes=['Cine','Foto','Vídeo','Retrato','Panorámica','Lenta'];function setMode(n){modeIndex=(n+modes.length)%modes.length;const track=$('#modeTrack');track.innerHTML='';[-2,-1,0,1,2].forEach(offset=>{const ix=(modeIndex+offset+modes.length)%modes.length;const el=document.createElement('span');el.className='mode '+(offset===0?'center':offset===-1?'left':offset===1?'right':offset===-2?'far':'far-right');el.textContent=modes[ix];track.appendChild(el)})}
 $('#modeShell').addEventListener('touchstart',e=>{window.modeTouchX=e.touches[0].clientX},{passive:true});$('#modeShell').addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-window.modeTouchX;if(Math.abs(dx)>20)setMode(modeIndex+(dx<0?1:-1))},{passive:true});
 $('#modeShell').addEventListener('wheel',e=>{setMode(modeIndex+(e.deltaY>0?1:-1))},{passive:true});
