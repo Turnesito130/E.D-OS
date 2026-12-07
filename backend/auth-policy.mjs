@@ -5,3 +5,8 @@ export function isTrustedApproverSession(sessionDeviceId, requestedDeviceId) {
     sessionDeviceId.length > 0 &&
     sessionDeviceId === requestedDeviceId;
 }
+
+export function canRegisterInitialDevice(sessionDeviceId, activeDeviceCount) {
+  return (sessionDeviceId === null || sessionDeviceId === undefined) &&
+    Number.isSafeInteger(activeDeviceCount) && activeDeviceCount === 0;
+}
