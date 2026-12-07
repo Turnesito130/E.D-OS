@@ -949,7 +949,7 @@ const server = createServer(async (req, res) => {
       }
       if (!snapshotAt) {
         const snapshot = await pool.query(
-          "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS.US\\"Z\\"') AS snapshot_at"
+          `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS snapshot_at`
         );
         snapshotAt = snapshot.rows[0].snapshot_at;
       }
