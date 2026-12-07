@@ -107,3 +107,15 @@ Google y correo no quedan habilitados hasta que el operador configure esos secre
 ### Estado de verificación
 
 La integración backend se ha validado en GitHub Actions: `npm run check` y `npm test` finalizaron correctamente en el commit más reciente de backend `ce92075aa9d9e5881a78677e45cbce992421ff8e` (ejecución 101). Esto valida sintaxis y pruebas automatizadas del backend, no el flujo OAuth real. Todavía faltan pruebas con PostgreSQL de una instancia desplegada, prueba completa en navegador, configuración real de Google/Resend y despliegue. No debe utilizarse con cuentas reales hasta completar esas comprobaciones.
+
+
+## Endurecimiento adicional de cuentas y dispositivos (PR #4)
+
+- El alta por contraseña y el inicio de sesión ahora agrupan la creación/validación de la cuenta, la emisión de la sesión y el evento de auditoría en una transacción PostgreSQL. Un fallo no debe dejar una cuenta o sesión parcial.
+- La aprobación de un nuevo dispositivo exige que el identificador presentado coincida con el dispositivo vinculado a la sesión autenticada. No basta con conocer o indicar el UUID de otro dispositivo de la cuenta.
+- Las sesiones asociadas actualizan la marca `last_seen_at` del dispositivo al utilizar la API.
+- La interfaz solo ofrece como aprobador el dispositivo asociado a la sesión actual. Las sesiones antiguas o no vinculadas no pueden aprobar emparejamientos.
+- El popup de Google ahora exige tanto el origen HTTPS de la API como que el mensaje proceda de la ventana emergente que inició el flujo.
+- Se añadieron pruebas unitarias para la regla de aprobación y se incorporaron a `npm run check`.
+
+**Límite importante que sigue pendiente:** una nueva sesión de contraseña no se vincula automáticamente a un dispositivo existente. Para permitir aprobaciones seguras tras volver a iniciar sesión, hace falta un mecanismo de vinculación de dispositivo resistente a suplantación (preferiblemente passkeys/WebAuthn o credenciales de dispositivo protegidas), con recuperación y revocación. No se debe resolver confiando en un UUID enviado por el navegador. También faltan pruebas reales de navegador/dispositivo, despliegue HTTPS, límites distribuidos, cifrado de extremo a extremo y auditoría externa. Este PR es una mejora de seguridad, no una certificación 10/10 ni autorización para datos reales.
