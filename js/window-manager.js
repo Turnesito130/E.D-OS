@@ -311,7 +311,7 @@
     makeDraggable(win, win.querySelector('.window-head'));
     win.addEventListener('pointerdown', () => focus(win));
     win.addEventListener('pointerup', () => saveGeometry(win));
-    win.querySelector('.minimize').addEventListener('click', () => { win.hidden = true; win.classList.add('minimized'); });
+    win.querySelector('.minimize').addEventListener('click', () => { win.hidden = true; win.classList.add('minimized'); syncNativeGoogleSurface(); });
     win.querySelector('.maximize').addEventListener('click', event => {
       const maximized = win.classList.toggle('maximized');
       event.currentTarget.textContent = maximized ? '❐' : '□';
@@ -319,6 +319,7 @@
       event.currentTarget.setAttribute('aria-label', event.currentTarget.title);
       if (!maximized) { win.style.left = ''; win.style.top = ''; win.style.width = ''; win.style.height = ''; win.style.transform = ''; restoreGeometry(win, name); }
       else { try { localStorage.setItem(GEOMETRY_KEY, JSON.stringify(geometry)); } catch (_) {} }
+      syncNativeGoogleSurface();
     });
     win.querySelector('.close').addEventListener('click', () => close(name));
     if (window.innerWidth < 620) win.classList.add('mobile-window');
