@@ -33,10 +33,6 @@ int main(void) {
     assert(!edos_paging_map_4k(&space, 0xffff800000002000ULL, 0xa000,
                                EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
     assert(allocated == allocated_before_user_high_map);
-    assert(edos_paging_unmap_4k(&space, va, &unmapped));
-    assert(unmapped == 0x9000);
-    assert(!edos_paging_translate(&space, va, &translated, 0));
-    assert(!edos_paging_unmap_4k(&space, va, 0));
     /* A user address space has a private lower half and supervisor-only shared kernel half. */
     assert(edos_paging_create_user_space(&user_space, &space));
     assert(user_space.root_physical != space.root_physical);
@@ -57,6 +53,10 @@ int main(void) {
     assert(!edos_paging_translate(&space, user_va, &translated, 0));
     assert(edos_paging_unmap_4k(&user_space, user_va, &unmapped));
     assert(unmapped == 0xb000);
+    assert(edos_paging_unmap_4k(&space, va, &unmapped));
+    assert(unmapped == 0x9000);
+    assert(!edos_paging_translate(&space, va, &translated, 0));
+    assert(!edos_paging_unmap_4k(&space, va, 0));
     edos_paging_space_t adopted;
     assert(edos_paging_adopt(&adopted, space.root_physical, alloc_page, phys_to_virt, 0));
     ed_u64 unused_va = 0;
