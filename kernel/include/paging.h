@@ -44,6 +44,8 @@ int edos_paging_translate(const edos_paging_space_t *space,
                           ed_u64 *flags_out);
 int edos_paging_copy_from_user(const edos_paging_space_t *space,
                                void *destination, ed_u64 source, ed_u64 length);
+int edos_paging_copy_to_user(const edos_paging_space_t *space,
+                             ed_u64 destination, const void *source, ed_u64 length);
 /* Frees only private page-table pages and the user root; mapped leaf frames remain caller-owned. */
 int edos_paging_release_user_tables(edos_paging_space_t *space,
                                     edos_paging_free_fn free_page, void *opaque);
