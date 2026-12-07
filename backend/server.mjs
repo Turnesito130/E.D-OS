@@ -7,6 +7,7 @@ import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
 import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
 import { isTrustedApproverSession } from "./auth-policy.mjs";
+import { decodeSyncCursor, encodeSyncCursor, parseSyncLimit } from "./sync-core.mjs";
 import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
 
 const { Pool } = pg;
@@ -797,13 +798,28 @@ const server = createServer(async (req, res) => {
 
     // Small JSON sync records with optimistic version checks. This is not file sync.
     if (req.method === "GET" && url.pathname === "/v1/sync/items") {
+      let limit;
+      let cursor;
+      try {
+        limit = parseSyncLimit(url.searchParams.get("limit"));
+        const rawCursor = url.searchParams.get("cursor");
+        cursor = rawCursor === null ? null : decodeSyncCursor(rawCursor);
+      } catch (error) {
+        return send(res, 400, { error: error.message });
+      }
       const result = await pool.query(
         `SELECT item_key, payload, version, deleted, updated_at
-           FROM sync_items WHERE account_id = $1
-          ORDER BY updated_at DESC LIMIT 500`,
-        [account.id]
+           FROM sync_items
+          WHERE account_id = $1
+            AND ($2::timestamptz IS NULL OR (updated_at, item_key) < ($2::timestamptz, $3::text))
+          ORDER BY updated_at DESC, item_key DESC
+          LIMIT $4`,
+        [account.id, cursor?.updatedAt ?? null, cursor?.itemKey ?? null, limit + 1]
       );
-      return send(res, 200, { items: result.rows });
+      const hasMore = result.rows.length > limit;
+      const items = hasMore ? result.rows.slice(0, limit) : result.rows;
+      const nextCursor = hasMore && items.length ? encodeSyncCursor(items[items.length - 1]) : null;
+      return send(res, 200, { items, nextCursor, hasMore });
     }
 
     const syncMatch = url.pathname.match(/^\/v1\/sync\/items\/([a-zA-Z0-9._-]{1,100})$/);
