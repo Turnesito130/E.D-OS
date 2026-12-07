@@ -6,6 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
 import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
+import { isTrustedApproverSession } from "./auth-policy.mjs";
 import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
 
 const { Pool } = pg;
@@ -149,7 +150,14 @@ async function authenticatedAccount(req) {
         AND s.expires_at > now() AND a.status = 'active'`,
     [tokenDigest(token)]
   );
-  return result.rows[0] || null;
+  const account = result.rows[0] || null;
+  if (account?.device_id) {
+    await pool.query(
+      "UPDATE devices SET last_seen_at = now() WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL",
+      [account.device_id, account.id]
+    );
+  }
+  return account;
 }
 
 const server = createServer(async (req, res) => {
@@ -415,6 +423,7 @@ const server = createServer(async (req, res) => {
 
       const client = await pool.connect();
       try {
+        await client.query("BEGIN");
         let account;
         if (url.pathname.endsWith("/register")) {
           const passwordHash = await hashPassword(password);
@@ -423,7 +432,10 @@ const server = createServer(async (req, res) => {
             [email, passwordHash]
           );
           account = result.rows[0];
-          if (!account) return send(res, 409, { error: "No se pudo crear la cuenta. Comprueba si el correo ya está registrado." });
+          if (!account) {
+            await client.query("ROLLBACK");
+            return send(res, 409, { error: "No se pudo crear la cuenta. Comprueba si el correo ya está registrado." });
+          }
         } else {
           const result = await client.query(
             "SELECT id, email, password_hash, status FROM accounts WHERE lower(email) = lower($1)",
@@ -431,15 +443,20 @@ const server = createServer(async (req, res) => {
           );
           account = result.rows[0];
           if (!account || account.status !== "active" || !(await verifyPassword(password, account.password_hash))) {
+            await client.query("ROLLBACK");
             return send(res, 401, { error: "Correo o contraseña incorrectos." });
           }
         }
         const session = await issueSession(client, account.id);
         await auditSecurityEvent(client, account.id, url.pathname.endsWith("/register") ? "account.registered" : "auth.login", req);
+        await client.query("COMMIT");
         return send(res, url.pathname.endsWith("/register") ? 201 : 200, {
           account: { id: account.id, email: account.email },
           session
         });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
       } finally { client.release(); }
     }
 
@@ -482,6 +499,13 @@ const server = createServer(async (req, res) => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        // A valid account session alone is not enough: the approval must come
+        // from the very device bound to that session. Otherwise a stolen session
+        // on an unknown browser could claim the ID of a different trusted device.
+        if (!isTrustedApproverSession(account.device_id, body.approvedByDeviceId)) {
+          await client.query("ROLLBACK");
+          return send(res, 403, { error: "La aprobación debe realizarse desde el mismo dispositivo Eden vinculado a esta sesión." });
+        }
         const trusted = await client.query(
           "SELECT id FROM devices WHERE id = $1 AND account_id = $2 AND revoked_at IS NULL FOR UPDATE",
           [body.approvedByDeviceId, account.id]
