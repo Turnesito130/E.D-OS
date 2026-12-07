@@ -197,3 +197,48 @@ int edos_paging_unmap_4k(edos_paging_space_t *space, ed_u64 va,
     *leaf = 0;
     return 1;
 }
+
+
+int edos_paging_copy_from_user(const edos_paging_space_t *space,
+                               void *destination, ed_u64 source, ed_u64 length) {
+    if (!space || !space->initialized) return 0;
+    if (length == 0) return 1;
+    if (!destination || !canonical_address(source) ||
+        source > USER_ADDRESS_MAX || length - 1ULL > USER_ADDRESS_MAX - source)
+        return 0;
+
+    unsigned char *output = (unsigned char *)destination;
+    ed_u64 copied = 0;
+    while (copied < length) {
+        ed_u64 address = source + copied;
+        const unsigned int indexes[4] = {
+            (unsigned int)((address >> 39) & 0x1ffULL),
+            (unsigned int)((address >> 30) & 0x1ffULL),
+            (unsigned int)((address >> 21) & 0x1ffULL),
+            (unsigned int)((address >> 12) & 0x1ffULL)
+        };
+        ed_u64 *table = space->phys_to_virt(space->root_physical, space->opaque);
+        if (!table) return 0;
+        for (unsigned int level = 0; level < 3; ++level) {
+            ed_u64 entry = table[indexes[level]];
+            if (!(entry & EDOS_PAGE_PRESENT) || !(entry & EDOS_PAGE_USER) ||
+                (entry & PAGE_HUGE)) return 0;
+            table = table_pointer(space, entry);
+            if (!table) return 0;
+        }
+        ed_u64 leaf = table[indexes[3]];
+        if (!(leaf & EDOS_PAGE_PRESENT) || !(leaf & EDOS_PAGE_USER)) return 0;
+
+        ed_u64 page_offset = address & (PAGE_SIZE - 1ULL);
+        ed_u64 chunk = PAGE_SIZE - page_offset;
+        if (chunk > length - copied) chunk = length - copied;
+        ed_u64 physical_page = leaf & EDOS_PAGE_ADDRESS_MASK;
+        unsigned char *input = (unsigned char *)space->phys_to_virt(
+            physical_page, space->opaque);
+        if (!input) return 0;
+        for (ed_u64 i = 0; i < chunk; ++i)
+            output[copied + i] = input[page_offset + i];
+        copied += chunk;
+    }
+    return 1;
+}
