@@ -171,7 +171,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     body: { deviceName: "Intento bloqueado", deviceType: "tablet", platform: "android" }
   });
   assert.equal(lockedPairing.status, 201);
-  for (let attempt = 2; attempt <= 5; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     const wrong = String((Number(lockedPairing.data.pairingCode) + attempt) % 100_000_000).padStart(8, "0");
     const result = await request("/v1/pairing/approve", {
       method: "POST", token,
