@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isTrustedApproverSession } from "./auth-policy.mjs";
+import { isTrustedApproverSession, canRegisterInitialDevice } from "./auth-policy.mjs";
 
 test("pairing approval requires the session's own bound device", () => {
   assert.equal(isTrustedApproverSession("device-a", "device-a"), true);
