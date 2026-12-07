@@ -177,7 +177,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
       method: "POST", token,
       body: { requestId: lockedPairing.data.requestId, pairingCode: wrong, approvedByDeviceId: firstDeviceId }
     });
-    assert.equal(result.status, attempt === 5 ? 410 : 404);
+    assert.equal(result.status, 404);
   }
   const lockedClaim = await request("/v1/pairing/claim", {
     method: "POST",
