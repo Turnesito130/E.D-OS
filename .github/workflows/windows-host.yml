@@ -1,0 +1,43 @@
+name: Eden-OS Windows host build
+
+on:
+  push:
+    branches: [arquitectura/0.1]
+    paths:
+      - "desktop-host/**"
+      - "js/window-manager.js"
+      - "index.html"
+      - ".github/workflows/windows-host.yml"
+  pull_request:
+    branches: [arquitectura/0.1]
+    paths:
+      - "desktop-host/**"
+      - "js/window-manager.js"
+      - "index.html"
+      - ".github/workflows/windows-host.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish Windows x64 application
+        run: dotnet publish desktop-host/Eden.DesktopHost/Eden.DesktopHost.csproj -c Release -r win-x64 --self-contained true -o artifacts/Eden-OS-Windows
+      - name: Package application
+        run: Compress-Archive -Path artifacts/Eden-OS-Windows/* -DestinationPath artifacts/Eden-OS-Windows.zip
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Eden-OS-Windows
+          path: artifacts/Eden-OS-Windows.zip
+          if-no-files-found: error
+          retention-days: 14
