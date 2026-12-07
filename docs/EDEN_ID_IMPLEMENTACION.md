@@ -130,3 +130,14 @@ La integración backend se ha validado en GitHub Actions: `npm run check` y `npm
 - Se añadieron pruebas unitarias para el formato, validación y límites del cursor.
 
 Esta mejora evita truncar colecciones grandes al descargar una sola página. No es todavía un diario incremental ni una instantánea consistente: si los datos cambian mientras se recorren varias páginas, el cliente debe volver a sincronizar. Siguen pendientes un registro duradero de cambios, reintentos, resolución de conflictos en cliente y pruebas end-to-end con varios dispositivos.
+
+
+## Endurecimiento adicional de emparejamiento (PR #4)
+
+- Los códigos de aprobación de ocho dígitos quedan limitados a cinco intentos fallidos por solicitud.
+- El contador se incrementa dentro de la misma transacción que bloquea la solicitud; al quinto fallo, el estado pasa a `rejected`.
+- Cada fallo queda registrado en el historial de seguridad sin almacenar el código introducido.
+- La política de contador tiene pruebas unitarias y se incluye en `npm run check`.
+- Para bases de datos existentes, aplicar `backend/migrations/002_pairing_attempt_limits.sql`. En bases nuevas, el esquema principal también incluye la columna y su restricción.
+
+Este control reduce el riesgo de adivinar el código de emparejamiento, pero no sustituye un límite distribuido de peticiones ni una credencial de dispositivo resistente a phishing. La vinculación persistente tras un inicio de sesión nuevo sigue pendiente.
