@@ -242,3 +242,65 @@ int edos_paging_copy_from_user(const edos_paging_space_t *space,
     }
     return 1;
 }
+
+
+static int validate_private_table_tree(const edos_paging_space_t *space,
+                                       ed_u64 *root) {
+    for (unsigned int i = 0; i < 256U; ++i) {
+        ed_u64 pml4e = root[i];
+        if (!(pml4e & EDOS_PAGE_PRESENT)) continue;
+        if (pml4e & PAGE_HUGE) return 0;
+        ed_u64 *pdpt = table_pointer(space, pml4e);
+        if (!pdpt) return 0;
+        for (unsigned int j = 0; j < PAGE_ENTRIES; ++j) {
+            ed_u64 pdpte = pdpt[j];
+            if (!(pdpte & EDOS_PAGE_PRESENT)) continue;
+            if (pdpte & PAGE_HUGE) return 0;
+            ed_u64 *pd = table_pointer(space, pdpte);
+            if (!pd) return 0;
+            for (unsigned int k = 0; k < PAGE_ENTRIES; ++k) {
+                ed_u64 pde = pd[k];
+                if (!(pde & EDOS_PAGE_PRESENT)) continue;
+                if (pde & PAGE_HUGE) return 0;
+                if (!table_pointer(space, pde)) return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+int edos_paging_release_user_tables(edos_paging_space_t *space,
+                                    edos_paging_free_fn free_page, void *opaque) {
+    if (!space || !space->initialized || !space->kernel_half_shared || !free_page)
+        return 0;
+    ed_u64 *root = space->phys_to_virt(space->root_physical, space->opaque);
+    if (!root || !validate_private_table_tree(space, root)) return 0;
+
+    for (unsigned int i = 0; i < 256U; ++i) {
+        ed_u64 pml4e = root[i];
+        if (!(pml4e & EDOS_PAGE_PRESENT)) continue;
+        ed_u64 pdpt_physical = pml4e & EDOS_PAGE_ADDRESS_MASK;
+        ed_u64 *pdpt = table_pointer(space, pml4e);
+        for (unsigned int j = 0; j < PAGE_ENTRIES; ++j) {
+            ed_u64 pdpte = pdpt[j];
+            if (!(pdpte & EDOS_PAGE_PRESENT)) continue;
+            ed_u64 pd_physical = pdpte & EDOS_PAGE_ADDRESS_MASK;
+            ed_u64 *pd = table_pointer(space, pdpte);
+            for (unsigned int k = 0; k < PAGE_ENTRIES; ++k) {
+                ed_u64 pde = pd[k];
+                if (!(pde & EDOS_PAGE_PRESENT)) continue;
+                ed_u64 pt_physical = pde & EDOS_PAGE_ADDRESS_MASK;
+                if (!free_page(pt_physical, opaque)) return 0;
+            }
+            if (!free_page(pd_physical, opaque)) return 0;
+        }
+        if (!free_page(pdpt_physical, opaque)) return 0;
+        root[i] = 0;
+    }
+
+    ed_u64 root_physical = space->root_physical;
+    space->root_physical = 0;
+    space->initialized = 0;
+    space->kernel_half_shared = 0;
+    return free_page(root_physical, opaque);
+}
