@@ -795,14 +795,46 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/v1/security/sessions") {
       const result = await pool.query(
-        `SELECT id, created_at, expires_at, revoked_at,
-                (id = $2::uuid) AS current
-           FROM sessions
-          WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()
-          ORDER BY created_at DESC LIMIT 100`,
+        `SELECT s.id, s.created_at, s.expires_at, s.revoked_at,
+                (s.id = $2::uuid) AS current,
+                d.device_name, d.device_type, d.platform
+           FROM sessions s
+           LEFT JOIN devices d ON d.id = s.device_id AND d.account_id = s.account_id
+          WHERE s.account_id = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
+          ORDER BY s.created_at DESC LIMIT 100`,
         [account.id, account.session_id]
       );
       return send(res, 200, { sessions: result.rows });
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/security/sessions/revoke-others") {
+      if (!rateLimit(req, res)) return;
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const revoked = await client.query(
+          `UPDATE sessions
+              SET revoked_at = now()
+            WHERE account_id = $1 AND id <> $2
+              AND revoked_at IS NULL AND expires_at > now()
+            RETURNING id`,
+          [account.id, account.session_id]
+        );
+        await auditSecurityEvent(client, account.id, "session.others_revoked", req, {
+          count: revoked.rowCount
+        });
+        await client.query("COMMIT");
+        return send(res, 200, {
+          success: true,
+          revokedSessions: revoked.rowCount,
+          message: revoked.rowCount
+            ? "Se han cerrado las demás sesiones. Esta sesión sigue abierta."
+            : "No había otras sesiones activas."
+        });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally { client.release(); }
     }
 
     const sessionRevokeMatch = url.pathname.match(/^\/v1\/security\/sessions\/([0-9a-f-]{36})$/i);
