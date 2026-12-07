@@ -80,6 +80,26 @@
     return delete queue[key];
   }
 
+  // Remove only the exact change that was sent. A newer edit for the same key
+  // may have been queued while the network request was in flight.
+  function removeIfUnchanged(queue, key, expected) {
+    if (!queue || typeof queue !== 'object' ||
+        !Object.prototype.hasOwnProperty.call(queue, key) ||
+        !expected || typeof expected !== 'object') return false;
+    const current = queue[key];
+    let currentPayload, expectedPayload;
+    try {
+      currentPayload = JSON.stringify(current.payload);
+      expectedPayload = JSON.stringify(expected.payload);
+    } catch (_) {
+      return false;
+    }
+    if (current.expectedVersion !== expected.expectedVersion ||
+        current.updatedAt !== expected.updatedAt ||
+        currentPayload !== expectedPayload) return false;
+    return delete queue[key];
+  }
+
   function markConflict(queue, key, currentVersion, message) {
     if (!queue || typeof queue !== 'object' || !Object.prototype.hasOwnProperty.call(queue, key)) return false;
     queue[key].conflict = true;
@@ -89,6 +109,6 @@
   }
 
   window.EDOSyncQueue = Object.freeze({
-    read, write, readCache, writeCache, enqueue, remove, markConflict, STORAGE_KEY, CACHE_KEY, MAX_ITEMS, MAX_PAYLOAD_BYTES
+    read, write, readCache, writeCache, enqueue, remove, removeIfUnchanged, markConflict, STORAGE_KEY, CACHE_KEY, MAX_ITEMS, MAX_PAYLOAD_BYTES
   });
 })();
