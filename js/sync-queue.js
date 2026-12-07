@@ -4,6 +4,8 @@
   const CACHE_KEY = 'ed-os-sync-cache-v1';
   const MAX_ITEMS = 500;
   const MAX_PAYLOAD_BYTES = 12_000;
+  // Keep each localStorage record below typical browser quota pressure.
+  const MAX_LOCAL_STORE_BYTES = 2 * 1024 * 1024;
   const KEY_PATTERN = /^[a-zA-Z0-9._-]{1,100}$/;
 
   function read(storage = window.localStorage, storageKey = STORAGE_KEY) {
@@ -32,7 +34,9 @@
     if (!cache || typeof cache !== 'object' || Array.isArray(cache) ||
         Object.keys(cache).length > MAX_ITEMS) return false;
     try {
-      storage.setItem(storageKey, JSON.stringify(cache));
+      const serialized = JSON.stringify(cache);
+      if (new TextEncoder().encode(serialized).length > MAX_LOCAL_STORE_BYTES) return false;
+      storage.setItem(storageKey, serialized);
       return true;
     } catch (_) {
       return false;
@@ -43,7 +47,9 @@
     if (!queue || typeof queue !== 'object' || Array.isArray(queue)) return false;
     if (Object.keys(queue).length > MAX_ITEMS) return false;
     try {
-      storage.setItem(storageKey, JSON.stringify(queue));
+      const serialized = JSON.stringify(queue);
+      if (new TextEncoder().encode(serialized).length > MAX_LOCAL_STORE_BYTES) return false;
+      storage.setItem(storageKey, serialized);
       return true;
     } catch (_) {
       return false;
