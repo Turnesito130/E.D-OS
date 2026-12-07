@@ -34,22 +34,26 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 - PIC 8259 remapeado y PIT a aproximadamente 100 Hz. IRQ0 alimenta el planificador preemptivo; IRQ1 recibe scancodes del teclado PS/2.
 - Scheduler de hasta 32 tareas: estados READY/RUNNING/BLOCKED/EXITED, cambios cooperativos y preemptivos por IRQ0. Los marcos restauran registros generales y el frame completo de IRETQ en long mode.
 
-**Límites:** la preempción solo funciona entre tareas de kernel ring 0. No hay ring 3, aislamiento por proceso, guardado FPU/SIMD, APIC/IOAPIC ni SMP.
+**Límites:** la preempción del scheduler sigue limitada a tareas de kernel ring 0. Se ha añadido una prueba de transición Ring 3, pero todavía no existe planificación de procesos de usuario, guardado FPU/SIMD, APIC/IOAPIC ni SMP.
 
 ## IPC y syscalls
 
 - IPC: colas de 16 mensajes, payload de hasta 64 bytes y endpoints asociados a una tarea propietaria. El emisor debe ser la tarea actual; la recepción puede bloquear y el envío despierta al receptor.
 - Dispatcher experimental con `WRITE`, `EXIT`, `YIELD` y `GETPID`. `YIELD` realiza un cambio real de contexto si las tareas están preparadas.
+- La IDT expone `int 0x80` a Ring 3 y el arranque incorpora una prueba de humo que entra en modo usuario, consulta PID, ejecuta `WRITE` y sale mediante `EXIT`.
+- La prueba usa un CR3 de usuario separado: espacio inferior privado y mapeos del kernel compartidos en la mitad superior con el bit USER desactivado.
 
-**Límites:** no existe todavía una entrada de syscall invocable desde ring 3, copia segura de memoria de usuario ni aislamiento entre procesos.
+**Límites:** sigue sin existir un ABI de syscalls estable, copia segura `copy_from_user` con recuperación ante fallos, planificador de procesos Ring 3, gestión completa de procesos ni validación de aislamiento entre múltiples procesos concurrentes. La prueba de arranque está incorporada en esta rama, pero todavía necesita ejecución confirmada en QEMU/CI.
 
 ## Memoria virtual y fallos
 
 - Tablas x86-64 de cuatro niveles, traducción, mapeo y desmapeo de páginas de 4 KiB.
+- Creación de espacios de usuario con PML4 independiente, mitad inferior privada y mitad superior del kernel compartida como supervisor.
+- Se rechazan mapeos USER en la mitad alta y las operaciones de map/unmap sobre la mitad del kernel compartida.
 - Prueba QEMU adopta el CR3 de Limine, mapea una dirección libre, verifica un alias físico, desmapea e invalida TLB con `invlpg`.
 - Page fault controlado registra vector, error, RIP y CR2.
 
-**Límites:** no se instala todavía un CR3 propio ni espacios de direcciones aislados. El page fault es diagnóstico; no hay recuperación ni demanda de páginas.
+**Límites:** el espacio de usuario separado solo se utiliza en la prueba de humo; no hay todavía un ciclo de vida de procesos ni destrucción/liberación completa de sus tablas de páginas. El page fault es diagnóstico; no hay recuperación ni demanda de páginas.
 
 ## Almacenamiento y sistemas de archivos
 
@@ -71,7 +75,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 
 ## Pendiente principal
 
-Modo usuario ring 3 y transición segura, espacios de direcciones independientes, entrada real de syscalls, recuperación de page faults, APIC/IOAPIC, SMP, drivers DMA/AHCI/NVMe, red, directorios/permisos/journal, pruebas de estrés y hardware físico.
+Completar el modelo de procesos Ring 3, syscall ABI y copia segura de memoria de usuario; liberar tablas de páginas al destruir espacios; recuperación de page faults, APIC/IOAPIC, SMP, drivers DMA/AHCI/NVMe, red, directorios/permisos/journal, pruebas de estrés y hardware físico.
 
 ## Construcción
 
