@@ -601,6 +601,9 @@ const server = createServer(async (req, res) => {
             WHERE id = $1`,
           [request.id, account.id, device.rows[0].id, body.approvedByDeviceId]
         );
+        await auditSecurityEvent(client, account.id, "device.pairing.approved", req, {
+          requestId: request.id, deviceId: device.rows[0].id, approvedByDeviceId: body.approvedByDeviceId
+        });
         await client.query("COMMIT");
         return send(res, 200, { success: true, device: device.rows[0], message: "Dispositivo aprobado. El nuevo equipo puede completar el emparejamiento." });
       } catch (error) {
@@ -654,6 +657,9 @@ const server = createServer(async (req, res) => {
           await client.query("ROLLBACK");
           return send(res, 410, { error: "El dispositivo fue revocado antes de completar el emparejamiento." });
         }
+        await auditSecurityEvent(client, pairing.account_id, "device.pairing.claimed", req, {
+          requestId: pairing.id, deviceId: pairing.device_id
+        });
         await client.query("COMMIT");
         return send(res, 200, {
           status: "claimed",
