@@ -77,9 +77,11 @@ int edos_task_set_state(edos_scheduler_t *s, ed_u64 id, edos_task_state_t state)
  * current and cannot be reaped.
  */
 int edos_task_request_exit(edos_scheduler_t *s, ed_u64 id) {
-    if (!s || !s->initialized || !id || s->current_id != id) return 0;
+    if (!s || !s->initialized || active_interrupt_scheduler != s ||
+        !id || s->current_id != id) return 0;
     edos_task_t *task = find_task(s, id);
-    if (!task || task->state != EDOS_TASK_RUNNING || task->exit_requested) return 0;
+    if (!task || task->state != EDOS_TASK_RUNNING ||
+        !task->interrupt_context_ready || task->exit_requested) return 0;
     task->exit_requested = 1;
     return 1;
 }
