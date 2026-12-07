@@ -61,11 +61,22 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 
 **Límites:** EDFS no tiene directorios jerárquicos, permisos, journal ni recuperación ante corte de energía. El disco ATA de test solo se formatea si el sector 1 contiene la firma explícita `EDOSATA1`; así se evita escribir en discos normales. ATA PIO no incluye DMA, LBA48, ATAPI, hotplug, AHCI/SATA ni NVMe.
 
+## Conectividad (base de protocolos)
+
+- Parser Ethernet II con comprobación de longitud mínima y exposición de direcciones MAC, EtherType y carga.
+- Parser ARP Ethernet/IPv4 que valida hardware/protocolo, longitudes y operaciones request/reply.
+- Parser IPv4 que comprueba versión, longitud IHL/total, checksum de cabecera y rechaza fragmentación hasta implementar reensamblado.
+- Parser UDP con validación de longitud; checksum UDP IPv4 no nulo queda pendiente de verificación con pseudo-cabecera.
+- Núcleo HCI Bluetooth: construcción de comandos y validación de eventos y paquetes ACL con límites de longitud y campos little-endian.
+
+**Límites importantes:** todavía no hay controlador Ethernet (e1000/virtio-net), DMA ni interfaz de red activa; tampoco hay TCP, DHCP, DNS, sockets ni HTTP. Por tanto, esta base aún no conecta Eden a Internet. Bluetooth tampoco está operativo en hardware: faltan xHCI/USB, transporte USB Bluetooth, gestión HCI asíncrona, L2CAP, SMP y perfiles. Estos módulos solo validan y estructuran paquetes; no simulan una conexión física.
+
 ## Drivers y buses
 
 - COM1: UART 16550 por sondeo para diagnósticos.
 - Teclado PS/2: IRQ1, cola circular de 64 scancodes y decodificación básica set 1 con Shift y Caps Lock. Una prueba QMP envía `a` al teclado virtual y verifica la recepción del carácter desde la cola de IRQ1.
 - PCI legacy CF8/CFC: enumeración de buses, slots y funciones multifunción; decodifica BAR de E/S, memoria 32/64 bits y prefetchable. QEMU detecta seis dispositivos y nueve BAR.
+- Red Ethernet/IP/UDP y Bluetooth HCI: parsers de protocolos añadidos con pruebas unitarias; no son todavía drivers de hardware.
 
 **Límites:** no hay drivers de red, USB, audio, GPU, AHCI ni PCIe MSI/MSI-X. El teclado aún no está conectado a una shell y utiliza una distribución básica tipo US.
 
