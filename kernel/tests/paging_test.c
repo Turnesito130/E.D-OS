@@ -55,7 +55,7 @@ int main(void) {
     assert(!edos_paging_unmap_4k(&user_space, va, &unmapped));
     assert(edos_paging_translate(&space, va, &translated, 0) && translated == 0x9000);
     assert(edos_paging_map_4k(&user_space, user_va, 0xb000,
-                              EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
+                              EDOS_PAGE_PRESENT | EDOS_PAGE_USER | EDOS_PAGE_WRITE));
     assert(edos_paging_translate(&user_space, user_va, &translated, &flags));
     assert(translated == 0xb000 && (flags & EDOS_PAGE_USER));
     const char user_message[] = "user-copy-cross-page";
@@ -66,14 +66,32 @@ int main(void) {
         ((unsigned char*)pages[11U + page_index])[page_offset] = (unsigned char)user_message[i];
     }
     assert(edos_paging_map_4k(&user_space, user_va + 4096ULL, 0xc000,
+                              EDOS_PAGE_PRESENT | EDOS_PAGE_USER | EDOS_PAGE_WRITE));
+    assert(edos_paging_map_4k(&user_space, user_va + 8192ULL, 0xd000,
                               EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
     char copied_message[sizeof(user_message)] = {0};
     assert(edos_paging_copy_from_user(&user_space, copied_message,
                                       user_va + 4090ULL, sizeof(user_message) - 1U));
     assert(memcmp(copied_message, user_message, sizeof(user_message) - 1U) == 0);
+    const char kernel_message[] = "kernel-to-user-write";
+    assert(edos_paging_copy_to_user(&user_space, user_va + 4090ULL,
+                                    kernel_message, sizeof(kernel_message) - 1U));
+    assert(memcmp((unsigned char *)pages[11] + 4090U, kernel_message, 6U) == 0);
+    assert(memcmp((unsigned char *)pages[12],
+                  kernel_message + 6U, sizeof(kernel_message) - 1U - 6U) == 0);
+    unsigned char readonly_before = ((unsigned char *)pages[13])[0];
+    assert(!edos_paging_copy_to_user(&user_space, user_va + 8192ULL,
+                                     kernel_message, 1U));
+    assert(((unsigned char *)pages[13])[0] == readonly_before);
+    assert(!edos_paging_copy_to_user(&user_space, va, kernel_message, 1U));
+    assert(!edos_paging_copy_to_user(&user_space, user_va + 4090ULL,
+                                     kernel_message, 20ULL));
+
     assert(!edos_paging_copy_from_user(&user_space, copied_message, va,
                                        sizeof(user_message) - 1U));
     assert(!edos_paging_translate(&space, user_va, &translated, 0));
+    assert(edos_paging_unmap_4k(&user_space, user_va + 8192ULL, &unmapped));
+    assert(unmapped == 0xd000);
     assert(edos_paging_unmap_4k(&user_space, user_va + 4096ULL, &unmapped));
     assert(unmapped == 0xc000);
     assert(edos_paging_unmap_4k(&user_space, user_va, &unmapped));
