@@ -109,4 +109,6 @@ En la rama `eden-id-sync-hardening` ya se han añadido:
 - Cursor de sincronización asociado a un snapshot estable.
 - Pruebas de bloqueo tras cinco códigos de emparejamiento incorrectos, exportación y paginación concurrente.
 
-Las nuevas pruebas deben terminar en verde antes de considerar aceptadas estas mejoras. Passkeys, cifrado de extremo a extremo, eliminación de cuenta, verificación/cambio de correo y pruebas manuales en dispositivos reales siguen pendientes. Eden ID continúa siendo experimental y todavía no debe usarse con datos personales reales.
+Validación CI del SHA 14233c6: frontend checks y backend integration terminaron en verde; el backend ejecutó tanto `npm run check` como `npm test` con PostgreSQL y el servicio S3 de prueba. Esto valida las pruebas automatizadas disponibles, no sustituye pruebas manuales ni una revisión de seguridad independiente.
+
+Passkeys, cifrado de extremo a extremo, eliminación de cuenta, verificación/cambio de correo y pruebas manuales en dispositivos reales siguen pendientes. Eden ID continúa siendo experimental y todavía no debe usarse con datos personales reales.
