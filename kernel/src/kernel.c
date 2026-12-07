@@ -75,6 +75,10 @@ static unsigned char preempt_stack_monitor[8192] __attribute__((aligned(16)));
 
 static void ring3_return_trap(void){for(;;)__asm__ volatile("cli; hlt");}
 static void ring3_enter_task(void){edos_enter_user_mode(RING3_CODE_VA,RING3_STACK_VA+4096ULL);}
+static int ring3_copy_from_user(void *destination, ed_u64 source, ed_u64 length, void *opaque){
+    return edos_paging_copy_from_user((const edos_paging_space_t*)opaque,
+                                      destination, source, length);
+}
 static int ring3_write_callback(const char *buffer, ed_u64 length, void *opaque){
     (void)opaque;
     static const char expected[]="RING3_SYSCALL_OK";
@@ -144,9 +148,10 @@ static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
     ring3_syscall_context.user_end=RING3_DATA_VA+4096ULL;
     ring3_syscall_context.pid=42ULL;
     ring3_syscall_context.scheduler=(edos_scheduler_t*)0;
+    ring3_syscall_context.copy_from_user=ring3_copy_from_user;
     ring3_syscall_context.write=ring3_write_callback;
     ring3_syscall_context.exit=ring3_exit_callback;
-    ring3_syscall_context.opaque=(void*)0;
+    ring3_syscall_context.opaque=&user_space;
     if(!edos_tss_set_rsp0(ring3_kernel_stack+sizeof(ring3_kernel_stack))||
        !edos_context_init(&ring3_user_context,ring3_enter_stack,sizeof(ring3_enter_stack),ring3_enter_task,ring3_return_trap)){
         (void)edos_tss_set_rsp0(kernel_stack_top);
