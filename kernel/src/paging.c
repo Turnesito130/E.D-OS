@@ -100,7 +100,7 @@ int edos_paging_find_unused_pml4(const edos_paging_space_t *space,
 }
 
 static ed_u64 *ensure_child(edos_paging_space_t *space, ed_u64 *parent,
-                            unsigned int index, int user) {
+                            unsigned int index, int user, int writable) {
     ed_u64 entry = parent[index];
     if (entry & EDOS_PAGE_PRESENT) {
         if (entry & PAGE_HUGE) return (ed_u64 *)0;
@@ -108,6 +108,7 @@ static ed_u64 *ensure_child(edos_paging_space_t *space, ed_u64 *parent,
         if (!child) return (ed_u64 *)0;
         /* Do not widen ancestor permissions until the child table is validated. */
         if (user) parent[index] |= EDOS_PAGE_USER;
+        if (writable) parent[index] |= EDOS_PAGE_WRITE;
         return child;
     }
     ed_u64 physical = space->alloc_page(space->opaque);
@@ -138,7 +139,8 @@ int edos_paging_map_4k(edos_paging_space_t *space, ed_u64 va,
         (unsigned int)((va >> 21) & 0x1ffULL)
     };
     for (unsigned int level = 0; level < 3; ++level) {
-        table = ensure_child(space, table, indexes[level], user);
+        table = ensure_child(space, table, indexes[level], user,
+                             (flags & EDOS_PAGE_WRITE) != 0);
         if (!table) return 0;
     }
     unsigned int leaf = (unsigned int)((va >> 12) & 0x1ffULL);
@@ -238,6 +240,82 @@ int edos_paging_copy_from_user(const edos_paging_space_t *space,
         if (!input) return 0;
         for (ed_u64 i = 0; i < chunk; ++i)
             output[copied + i] = input[page_offset + i];
+        copied += chunk;
+    }
+    return 1;
+}
+
+
+int edos_paging_copy_to_user(const edos_paging_space_t *space,
+                             ed_u64 destination, const void *source,
+                             ed_u64 length) {
+    if (!space || !space->initialized) return 0;
+    if (length == 0) return 1;
+    if (!source || !canonical_address(destination) ||
+        destination > USER_ADDRESS_MAX ||
+        length - 1ULL > USER_ADDRESS_MAX - destination)
+        return 0;
+
+    /*
+     * Validate the complete destination before changing user memory. This avoids
+     * a partially written buffer when a later page is absent or read-only.
+     */
+    ed_u64 checked = 0;
+    while (checked < length) {
+        ed_u64 address = destination + checked;
+        const unsigned int indexes[4] = {
+            (unsigned int)((address >> 39) & 0x1ffULL),
+            (unsigned int)((address >> 30) & 0x1ffULL),
+            (unsigned int)((address >> 21) & 0x1ffULL),
+            (unsigned int)((address >> 12) & 0x1ffULL)
+        };
+        ed_u64 *table = space->phys_to_virt(space->root_physical, space->opaque);
+        if (!table) return 0;
+        for (unsigned int level = 0; level < 3; ++level) {
+            ed_u64 entry = table[indexes[level]];
+            if (!(entry & EDOS_PAGE_PRESENT) ||
+                !(entry & EDOS_PAGE_USER) ||
+                !(entry & EDOS_PAGE_WRITE) ||
+                (entry & PAGE_HUGE)) return 0;
+            table = table_pointer(space, entry);
+            if (!table) return 0;
+        }
+        ed_u64 leaf = table[indexes[3]];
+        if (!(leaf & EDOS_PAGE_PRESENT) ||
+            !(leaf & EDOS_PAGE_USER) ||
+            !(leaf & EDOS_PAGE_WRITE)) return 0;
+        ed_u64 chunk = PAGE_SIZE - (address & (PAGE_SIZE - 1ULL));
+        if (chunk > length - checked) chunk = length - checked;
+        if (!space->phys_to_virt(leaf & EDOS_PAGE_ADDRESS_MASK, space->opaque))
+            return 0;
+        checked += chunk;
+    }
+
+    const unsigned char *input = (const unsigned char *)source;
+    ed_u64 copied = 0;
+    while (copied < length) {
+        ed_u64 address = destination + copied;
+        const unsigned int indexes[4] = {
+            (unsigned int)((address >> 39) & 0x1ffULL),
+            (unsigned int)((address >> 30) & 0x1ffULL),
+            (unsigned int)((address >> 21) & 0x1ffULL),
+            (unsigned int)((address >> 12) & 0x1ffULL)
+        };
+        ed_u64 *table = space->phys_to_virt(space->root_physical, space->opaque);
+        if (!table) return 0;
+        for (unsigned int level = 0; level < 3; ++level) {
+            table = table_pointer(space, table[indexes[level]]);
+            if (!table) return 0;
+        }
+        ed_u64 leaf = table[indexes[3]];
+        unsigned char *output = (unsigned char *)space->phys_to_virt(
+            leaf & EDOS_PAGE_ADDRESS_MASK, space->opaque);
+        if (!output) return 0;
+        ed_u64 offset = address & (PAGE_SIZE - 1ULL);
+        ed_u64 chunk = PAGE_SIZE - offset;
+        if (chunk > length - copied) chunk = length - copied;
+        for (ed_u64 i = 0; i < chunk; ++i)
+            output[offset + i] = input[copied + i];
         copied += chunk;
     }
     return 1;
