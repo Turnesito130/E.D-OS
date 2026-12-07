@@ -146,6 +146,13 @@ Ejemplo de aprobación:
 
 El código de ocho cifras caduca en cinco minutos y solo se guarda su hash. El secreto de consulta es independiente del código. La aprobación exige una sesión válida de la cuenta y un ID de dispositivo activo de esa misma cuenta. El backend no implementa todavía escaneo QR ni límites de intentos distribuidos. La interfaz experimental está en `apps/ecosystem.html`; necesita una URL HTTPS de API desplegada y no conserva el token de sesión al cerrar la página. Por tanto, esta es una API experimental y no una garantía de seguridad de producción.
 
+
+La descarga ahora admite paginación por cursor para cuentas con más de una página de elementos:
+- `GET /v1/sync/items?limit=100` devuelve como máximo 100 elementos, `hasMore` y `nextCursor`.
+- Continúa con `GET /v1/sync/items?limit=100&cursor=<nextCursor>` mientras `hasMore` sea `true`.
+- El límite permitido es 1–500; el valor predeterminado es 100. La ordenación desempata por `item_key` y conserva la precisión temporal de PostgreSQL.
+- La paginación evita truncar silenciosamente colecciones grandes, pero no ofrece una instantánea consistente frente a modificaciones concurrentes. Para eso falta un diario de cambios con cursor monotónico.
+
 ## Sincronización JSON experimental
 
 - `PUT /v1/sync/items/{key}` requiere `expectedVersion: 0` al crear y la versión devuelta para actualizar.
