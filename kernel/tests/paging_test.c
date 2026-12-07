@@ -56,7 +56,7 @@ int main(void) {
         unsigned int absolute = 4090U + i;
         unsigned int page_index = absolute / 4096U;
         unsigned int page_offset = absolute % 4096U;
-        pages[11U + page_index][page_offset] = (ed_u64)(unsigned char)user_message[i];
+        ((unsigned char*)pages[11U + page_index])[page_offset] = (unsigned char)user_message[i];
     }
     assert(edos_paging_map_4k(&user_space, user_va + 4096ULL, 0xc000,
                               EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
