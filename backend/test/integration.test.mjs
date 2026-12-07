@@ -368,10 +368,12 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
 
   // Session inventory identifies linked devices and "revoke others" preserves
   // only the session that explicitly requested the operation.
-  const extraLogin = await request("/v1/auth/login", {
-    method: "POST", body: { email, password }
-  });
-  assert.equal(extraLogin.status, 200);
+  const extraSessionToken = "test-extra-session-token-for-revoke-others-000000000000";
+  const owner = await pool.query("SELECT id FROM accounts WHERE email = $1", [email]);
+  await pool.query(
+    "INSERT INTO sessions (account_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '1 hour')",
+    [owner.rows[0].id, createHash("sha256").update(extraSessionToken).digest("hex")]
+  );
   const sessionsBeforeRevoke = await request("/v1/security/sessions", { token: secondToken });
   assert.equal(sessionsBeforeRevoke.status, 200);
   assert.ok(sessionsBeforeRevoke.data.sessions.some(session =>
@@ -384,7 +386,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.equal(revokeOthers.status, 200);
   assert.equal(revokeOthers.data.revokedSessions, 1);
   assert.equal((await request("/v1/account/me", { token: secondToken })).status, 200);
-  assert.equal((await request("/v1/account/me", { token: extraLogin.data.session.token })).status, 401);
+  assert.equal((await request("/v1/account/me", { token: extraSessionToken })).status, 401);
   const sessionsAfterRevoke = await request("/v1/security/sessions", { token: secondToken });
   assert.equal(sessionsAfterRevoke.data.sessions.length, 1);
   assert.equal(sessionsAfterRevoke.data.sessions[0].current, true);
