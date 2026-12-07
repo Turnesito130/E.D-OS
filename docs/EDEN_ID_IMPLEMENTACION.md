@@ -109,6 +109,14 @@ Google y correo no quedan habilitados hasta que el operador configure esos secre
 La integración backend se ha validado en GitHub Actions: `npm run check` y `npm test` finalizaron correctamente en el commit más reciente de backend `ce92075aa9d9e5881a78677e45cbce992421ff8e` (ejecución 101). Esto valida sintaxis y pruebas automatizadas del backend, no el flujo OAuth real. Todavía faltan pruebas con PostgreSQL de una instancia desplegada, prueba completa en navegador, configuración real de Google/Resend y despliegue. No debe utilizarse con cuentas reales hasta completar esas comprobaciones.
 
 
+## Endurecimiento adicional de recuperación de cuenta (PR #4)
+
+- Las solicitudes de recuperación tienen un límite compartido por correo en PostgreSQL, además del límite por IP. Solo se conserva el hash SHA-256 del correo normalizado y se permite un envío por dirección cada 60 segundos.
+- El token de recuperación se coloca en el fragmento de URL, no en la query. La página lo lee, limpia la barra de direcciones y declara `Referrer-Policy: no-referrer` y una CSP restrictiva.
+- Los tokens inválidos se rechazan antes del cálculo scrypt; el token válido se vuelve a bloquear y comprobar dentro de la transacción para conservar el uso único ante peticiones simultáneas.
+- La ruta de solicitud y finalización también usa el límite reforzado de autenticación.
+- La migración `backend/migrations/003_password_reset_throttles.sql` crea el almacén de cooldown sin guardar direcciones de correo.
+
 ## Endurecimiento adicional de cuentas y dispositivos (PR #4)
 
 - El alta por contraseña y el inicio de sesión ahora agrupan la creación/validación de la cuenta, la emisión de la sesión y el evento de auditoría en una transacción PostgreSQL. Un fallo no debe dejar una cuenta o sesión parcial.
