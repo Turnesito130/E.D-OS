@@ -50,21 +50,30 @@ int main(void) {
     assert(edos_scheduler_validate(&s));
     current = edos_scheduler_schedule(&s);
     assert(current && current->id == b);
-    /* A running task cannot be marked EXITED or blocked without a real switch. */
+    /* A running task cannot be marked EXITED or BLOCKED without a real switch. */
     assert(!edos_task_set_state(&s, b, EDOS_TASK_EXITED));
-    assert(edos_task_set_state(&s, b, EDOS_TASK_BLOCKED));
-    assert(edos_task_set_state(&s, a, EDOS_TASK_EXITED));
-    /* EXITED slots are retained until explicit reap; creation must not overwrite them. */
+    assert(!edos_task_set_state(&s, b, EDOS_TASK_BLOCKED));
     ed_u64 c = edos_task_create(&s, task_a, 0);
     assert(c && c != a && c != b);
-    assert(s.tasks[1].id == b && s.tasks[1].state == EDOS_TASK_BLOCKED);
     edos_task_t *next = edos_scheduler_schedule(&s);
     assert(next && next->id == c && next->state == EDOS_TASK_RUNNING);
+    assert(edos_task_set_state(&s, b, EDOS_TASK_BLOCKED));
+    assert(edos_task_set_state(&s, a, EDOS_TASK_EXITED));
     assert(!edos_task_set_state(&s, c, EDOS_TASK_EXITED));
+    assert(!edos_task_set_state(&s, c, EDOS_TASK_BLOCKED));
+    ed_u64 d = edos_task_create(&s, task_b, 0);
+    assert(d);
+    next = edos_scheduler_schedule(&s);
+    assert(next && next->id == d && next->state == EDOS_TASK_RUNNING);
     assert(edos_task_set_state(&s, c, EDOS_TASK_BLOCKED));
-    assert(edos_task_set_state(&s, c, EDOS_TASK_EXITED));
     assert(edos_task_set_state(&s, b, EDOS_TASK_EXITED));
-    assert(edos_scheduler_schedule(&s) == 0);
+    ed_u64 e = edos_task_create(&s, task_a, 0);
+    assert(e);
+    next = edos_scheduler_schedule(&s);
+    assert(next && next->id == e && next->state == EDOS_TASK_RUNNING);
+    assert(edos_task_set_state(&s, d, EDOS_TASK_EXITED));
+    assert(edos_task_set_state(&s, c, EDOS_TASK_EXITED));
+    assert(edos_scheduler_validate(&s));
     assert(edos_scheduler_validate(&s));
     assert(!edos_task_reap(&s, 9999));
     assert(edos_task_reap(&s, b));
