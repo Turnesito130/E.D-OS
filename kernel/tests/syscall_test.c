@@ -3,12 +3,19 @@
 #include <string.h>
 #include "syscall.h"
 
-typedef struct { char output[32]; ed_u64 length; ed_u64 exit_status; unsigned int yields; } test_state;
+typedef struct { char output[512]; ed_u64 length; ed_u64 exit_status; unsigned int yields; ed_u64 user_start; const char *user_memory; ed_u64 user_size; int reject_copy; } test_state;
 static int capture(const char *buffer, ed_u64 length, void *opaque) {
     test_state *state = opaque;
-    if (!buffer || length > sizeof(state->output)) return 0;
-    memcpy(state->output, buffer, (size_t)length);
-    state->length = length;
+    if (!buffer || length > sizeof(state->output) - state->length) return 0;
+    memcpy(state->output + state->length, buffer, (size_t)length);
+    state->length += length;
+    return 1;
+}
+static int copy_user(void *destination, ed_u64 source, ed_u64 length, void *opaque) {
+    test_state *state = opaque;
+    if (state->reject_copy || !destination || source < state->user_start ||
+        length > state->user_size || source - state->user_start > state->user_size - length) return 0;
+    memcpy(destination, state->user_memory + (size_t)(source - state->user_start), (size_t)length);
     return 1;
 }
 static void do_yield(void *opaque) { ((test_state *)opaque)->yields++; }
@@ -41,17 +48,26 @@ static void yield_task_b(void) {
 
 int main(void) {
     const char message[] = "E.D-OS";
-    test_state state = {0};
+    test_state state = { .user_start = (ed_u64)(unsigned long long)message,
+                         .user_memory = message, .user_size = sizeof(message) - 1ULL };
     edos_syscall_context_t context = {
         .user_start = (ed_u64)(unsigned long long)message,
         .user_end = (ed_u64)(unsigned long long)(message + sizeof(message)),
-        .pid = 42, .write = capture, .yield = do_yield, .exit = do_exit,
+        .pid = 42, .copy_from_user = copy_user, .write = capture, .yield = do_yield, .exit = do_exit,
         .opaque = &state
     };
     assert(edos_syscall_dispatch(EDOS_SYSCALL_GETPID, 0, 0, &context) == 42);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
         (ed_u64)(unsigned long long)message, 6, &context) == EDOS_SYSCALL_OK);
     assert(state.length == 6 && memcmp(state.output, "E.D-OS", 6) == 0);
+    state.reject_copy = 1;
+    assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
+        context.user_start, 6, &context) == EDOS_SYSCALL_EFAULT);
+    state.reject_copy = 0;
+    edos_syscall_context_t no_copy = context;
+    no_copy.copy_from_user = 0;
+    assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
+        context.user_start, 6, &no_copy) == EDOS_SYSCALL_ENOSYS);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
         context.user_end - 2, 4, &context) == EDOS_SYSCALL_EFAULT);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE,
@@ -66,6 +82,19 @@ int main(void) {
     invalid.user_start = invalid.user_end + 1;
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE, invalid.user_start, 1, &invalid) == EDOS_SYSCALL_EINVAL);
     assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE, 0, 0, &context) == EDOS_SYSCALL_OK);
+    char large_message[300];
+    for (unsigned int i = 0; i < sizeof(large_message); ++i)
+        large_message[i] = (char)('A' + (i % 26U));
+    state.user_start = (ed_u64)(unsigned long long)large_message;
+    state.user_memory = large_message;
+    state.user_size = sizeof(large_message);
+    state.length = 0;
+    context.user_start = state.user_start;
+    context.user_end = state.user_start + state.user_size;
+    assert(edos_syscall_dispatch(EDOS_SYSCALL_WRITE, state.user_start,
+                                 state.user_size, &context) == EDOS_SYSCALL_OK);
+    assert(state.length == sizeof(large_message));
+    assert(memcmp(state.output, large_message, sizeof(large_message)) == 0);
     edos_scheduler_t scheduler;
     edos_scheduler_init(&scheduler);
     ed_u64 first = edos_task_create(&scheduler, task_one, 0);
