@@ -519,11 +519,32 @@ const server = createServer(async (req, res) => {
           "SELECT * FROM pairing_requests WHERE id = $1 AND status = 'pending' AND expires_at > now() FOR UPDATE",
           [body.requestId]
         );
-        if (!pending.rowCount || !safeHashEqual(body.pairingCode, pending.rows[0].code_hash)) {
+        if (!pending.rowCount) {
           await client.query("ROLLBACK");
           return send(res, 404, { error: "Solicitud inexistente, código incorrecto o solicitud caducada." });
         }
         const request = pending.rows[0];
+        if (!safeHashEqual(body.pairingCode, request.code_hash)) {
+          const failedAttempts = await client.query(
+            `UPDATE pairing_requests
+                SET failed_attempts = failed_attempts + 1,
+                    status = CASE WHEN failed_attempts + 1 >= 5 THEN 'rejected' ELSE status END
+              WHERE id = $1
+              RETURNING failed_attempts, status`,
+            [request.id]
+          );
+          await auditSecurityEvent(client, account.id, "device.pairing.code_failed", req, {
+            requestId: request.id,
+            failedAttempts: failedAttempts.rows[0].failed_attempts
+          });
+          await client.query("COMMIT");
+          const locked = failedAttempts.rows[0].status === "rejected";
+          return send(res, 404, {
+            error: locked
+              ? "Solicitud bloqueada tras cinco códigos incorrectos. Crea una nueva solicitud."
+              : "Código incorrecto. La solicitud sigue disponible con intentos limitados."
+          });
+        }
         const device = await client.query(
           `INSERT INTO devices (account_id, device_name, device_type, platform)
            VALUES ($1, $2, $3, $4)
