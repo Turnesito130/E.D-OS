@@ -6,6 +6,8 @@ E.D-OS utiliza un kernel propio. Limine es el bootloader; Linux se estudia como 
 
 La ejecución completa de GitHub Actions en la rama `arquitectura/0.1` (commit `ce041be4`) pasó las pruebas host, compiló la ISO híbrida y arrancó el kernel en QEMU BIOS y UEFI con OVMF. También arrancó en una máquina QEMU tipo PC con disco IDE y verificó lectura/escritura ATA PIO.
 
+En la rama `kernel/ring3-isolation-smoke-test`, el commit `366a7f009111ec9c1f0f8e1adf95f80da621faac` pasó la ejecución de GitHub Actions 418: pruebas unitarias, compilación ELF/ISO, arranque BIOS y UEFI, prueba ATA PIO y entrada de teclado PS/2 mediante QMP. Los registros serie confirman `RING3_SYSCALL_WRITE_OK` y `RING3_USERMODE_ISOLATED_SYSCALL_OK` tanto en BIOS como en UEFI. Tras las pruebas, el kernel provoca deliberadamente un page fault sobre una dirección desmapeada para comprobar el diagnóstico de excepciones.
+
 En BIOS y UEFI se verificó:
 - PMM con registro de propiedad de páginas y heap slab.
 - GDT/TSS propios, TR activo y pilas IST para doble fallo, NMI y page fault.
@@ -43,7 +45,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 - La IDT expone `int 0x80` a Ring 3 y el arranque incorpora una prueba de humo que entra en modo usuario, consulta PID, ejecuta `WRITE` y sale mediante `EXIT`.
 - La prueba usa un CR3 de usuario separado: espacio inferior privado y mapeos del kernel compartidos en la mitad superior con el bit USER desactivado.
 
-**Límites:** sigue sin existir un ABI de syscalls estable, copia segura `copy_from_user` con recuperación ante fallos, planificador de procesos Ring 3, gestión completa de procesos ni validación de aislamiento entre múltiples procesos concurrentes. La prueba de arranque está incorporada en esta rama, pero todavía necesita ejecución confirmada en QEMU/CI.
+**Límites:** sigue sin existir un ABI de syscalls estable, copia segura `copy_from_user` con recuperación ante fallos, planificador de procesos Ring 3, gestión completa de procesos ni validación de aislamiento entre múltiples procesos concurrentes. La prueba de arranque se ejecutó correctamente en QEMU BIOS y UEFI en la ejecución 418; los registros serie contienen el marcador `RING3_USERMODE_ISOLATED_SYSCALL_OK`.
 
 ## Memoria virtual y fallos
 
