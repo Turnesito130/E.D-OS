@@ -16,7 +16,7 @@ static ed_u64 *phys_to_virt(ed_u64 physical, void *opaque) {
     return pages[physical / 4096ULL];
 }
 int main(void) {
-    edos_paging_space_t space;
+    edos_paging_space_t space, user_space;
     ed_u64 translated = 0, flags = 0, unmapped = 0;
     assert(edos_paging_init(&space, alloc_page, phys_to_virt, 0));
     const ed_u64 va = 0xffff800000001000ULL;
@@ -34,13 +34,30 @@ int main(void) {
     assert(!edos_paging_map_4k(&space, 0xffff800000002000ULL, 0xa000,
                                EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
     assert(allocated == pages_before_rejected_user_map);
-    /* A lower-half user mapping remains valid and reports the USER leaf bit. */
+
+    /* A user root gets its own lower half and read-only access to shared kernel mappings. */
+    assert(edos_paging_create_user_space(&user_space, &space));
+    assert(user_space.root_physical != space.root_physical);
+    assert(user_space.kernel_half_shared);
+    assert(edos_paging_translate(&user_space, va, &translated, &flags));
+    assert(translated == 0x9000);
+    assert(!(pages[user_space.root_physical / 4096ULL][256] & EDOS_PAGE_USER));
     const ed_u64 user_va = 0x0000000040000000ULL;
-    assert(edos_paging_map_4k(&space, user_va, 0xb000,
+    assert(!edos_paging_translate(&user_space, user_va, &translated, 0));
+    assert(!edos_paging_map_4k(&user_space, va + 0x1000, 0xc000,
+                               EDOS_PAGE_PRESENT | EDOS_PAGE_WRITE));
+    assert(!edos_paging_unmap_4k(&user_space, va, &unmapped));
+    assert(edos_paging_translate(&space, va, &translated, 0) && translated == 0x9000);
+
+    /* User mappings remain in the lower half and cannot appear in the kernel root. */
+    assert(edos_paging_map_4k(&user_space, user_va, 0xb000,
                               EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
-    assert(edos_paging_translate(&space, user_va, &translated, &flags));
+    assert(edos_paging_translate(&user_space, user_va, &translated, &flags));
     assert(translated == 0xb000 && (flags & EDOS_PAGE_USER));
-    assert(edos_paging_unmap_4k(&space, user_va, &unmapped));
+    assert(!edos_paging_translate(&space, user_va, &translated, 0));
+    assert(edos_paging_unmap_4k(&user_space, user_va, &unmapped));
+    assert(unmapped == 0xb000);
+
     assert(edos_paging_unmap_4k(&space, va, &unmapped));
     assert(unmapped == 0x9000);
     assert(!edos_paging_translate(&space, va, &translated, 0));
