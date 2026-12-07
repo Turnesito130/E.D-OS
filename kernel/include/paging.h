@@ -41,4 +41,6 @@ int edos_paging_unmap_4k(edos_paging_space_t *space, ed_u64 virtual_address,
 int edos_paging_translate(const edos_paging_space_t *space,
                           ed_u64 virtual_address, ed_u64 *physical_out,
                           ed_u64 *flags_out);
+int edos_paging_copy_from_user(const edos_paging_space_t *space,
+                               void *destination, ed_u64 source, ed_u64 length);
 #endif
