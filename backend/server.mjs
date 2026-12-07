@@ -1033,30 +1033,48 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "POST" && url.pathname === "/v1/devices") {
       const body = await readJson(req);
-      const allowedTypes = ["phone", "tablet", "computer", "watch", "earbuds", "other"];
-      if (typeof body.deviceName !== "string" || body.deviceName.trim().length < 1 ||
-          body.deviceName.trim().length > 60 || !allowedTypes.includes(body.deviceType) ||
-          typeof body.platform !== "string" || body.platform.trim().length < 1 || body.platform.length > 40) {
-        return send(res, 400, { error: "Datos del dispositivo no válidos." });
+      if (!validDeviceInput(body)) return send(res, 400, { error: "Datos del dispositivo no válidos." });
+      if (account.device_id) {
+        return send(res, 409, { error: "Esta sesión ya está vinculada a un dispositivo." });
       }
-      const existingDevices = await pool.query(
-        "SELECT 1 FROM devices WHERE account_id = $1 AND revoked_at IS NULL LIMIT 1",
-        [account.id]
-      );
-      if (existingDevices.rowCount) {
-        return send(res, 409, { error: "Esta cuenta ya tiene un dispositivo. Para añadir otro, utiliza el emparejamiento aprobado." });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        // Lock the account row so two first-device registrations cannot race.
+        await client.query("SELECT id FROM accounts WHERE id = $1 FOR UPDATE", [account.id]);
+        const existingDevices = await client.query(
+          "SELECT 1 FROM devices WHERE account_id = $1 AND revoked_at IS NULL LIMIT 1",
+          [account.id]
+        );
+        if (existingDevices.rowCount) {
+          await client.query("ROLLBACK");
+          return send(res, 409, { error: "Esta cuenta ya tiene un dispositivo. Para añadir otro, utiliza el emparejamiento aprobado." });
+        }
+        const result = await client.query(
+          `INSERT INTO devices (account_id, device_name, device_type, platform)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id, device_name, device_type, platform, created_at, last_seen_at`,
+          [account.id, body.deviceName.trim(), body.deviceType, body.platform.trim()]
+        );
+        const bound = await client.query(
+          "UPDATE sessions SET device_id = $2 WHERE id = $1 AND account_id = $3 AND device_id IS NULL AND revoked_at IS NULL RETURNING id",
+          [account.session_id, result.rows[0].id, account.id]
+        );
+        if (!bound.rowCount) {
+          await client.query("ROLLBACK");
+          return send(res, 409, { error: "La sesión ya no puede vincularse a este dispositivo. Vuelve a iniciar sesión." });
+        }
+        await auditSecurityEvent(client, account.id, "device.initial_registered", req, {
+          deviceId: result.rows[0].id
+        });
+        await client.query("COMMIT");
+        return send(res, 201, { device: result.rows[0] });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
       }
-      const result = await pool.query(
-        `INSERT INTO devices (account_id, device_name, device_type, platform)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, device_name, device_type, platform, created_at, last_seen_at`,
-        [account.id, body.deviceName.trim(), body.deviceType, body.platform.trim()]
-      );
-      await pool.query(
-        "UPDATE sessions SET device_id = $2 WHERE id = $1 AND account_id = $3 AND device_id IS NULL",
-        [account.session_id, result.rows[0].id, account.id]
-      );
-      return send(res, 201, { device: result.rows[0] });
     }
 
     const revokeMatch = url.pathname.match(/^\/v1\/devices\/([0-9a-f-]{36})\/revoke$/i);
