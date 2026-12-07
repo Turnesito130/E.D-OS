@@ -859,6 +859,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/auth/change-password") {
+      if (!rateLimit(req, res, authRateLimiter)) return;
       const body = await readJson(req);
       if (typeof body.currentPassword !== "string" || typeof body.newPassword !== "string" ||
           body.newPassword.length < 12 || body.newPassword.length > 200) {
@@ -884,6 +885,45 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/v1/account/me") {
       return send(res, 200, { account });
+    }
+
+    // Export only the authenticated account's own data. Reauthentication is
+    // required and secret material (password hashes, session tokens, app tokens)
+    // is deliberately excluded. Cloud export contains metadata, not file bytes.
+    if (req.method === "POST" && url.pathname === "/v1/account/export") {
+      if (!rateLimit(req, res, authRateLimiter)) return;
+      const body = await readJson(req);
+      if (typeof body.password !== "string" || body.password.length > 200) {
+        return send(res, 400, { error: "Confirma tu contraseña para preparar la exportación." });
+      }
+      const credential = await pool.query(
+        "SELECT password_hash FROM accounts WHERE id = $1 AND status = 'active'",
+        [account.id]
+      );
+      if (!credential.rowCount || !(await verifyPassword(body.password, credential.rows[0].password_hash))) {
+        await auditSecurityEvent(pool, account.id, "account.export.denied", req);
+        return send(res, 401, { error: "La contraseña no es correcta." });
+      }
+      await auditSecurityEvent(pool, account.id, "account.exported", req);
+      const [devices, sessions, syncItems, securityEvents, appGrants, cloudFiles] = await Promise.all([
+        pool.query("SELECT id, device_name, device_type, platform, created_at, last_seen_at, revoked_at FROM devices WHERE account_id = $1 ORDER BY created_at", [account.id]),
+        pool.query("SELECT id, device_id, created_at, expires_at, revoked_at FROM sessions WHERE account_id = $1 ORDER BY created_at", [account.id]),
+        pool.query("SELECT item_key, payload, version, deleted, updated_at FROM sync_items WHERE account_id = $1 ORDER BY item_key", [account.id]),
+        pool.query("SELECT event_type, ip_address, details, created_at FROM account_security_events WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1000", [account.id]),
+        pool.query("SELECT app_id, capability, granted, updated_at FROM app_permission_grants WHERE account_id = $1 ORDER BY app_id, capability", [account.id]),
+        pool.query("SELECT id, file_name, content_type, size_bytes, status, created_at, completed_at FROM cloud_files WHERE account_id = $1 ORDER BY created_at", [account.id])
+      ]);
+      return send(res, 200, {
+        exportedAt: new Date().toISOString(),
+        format: "eden-id-account-export-v1",
+        account: { id: account.id, email: account.email },
+        data: {
+          devices: devices.rows, sessions: sessions.rows, syncItems: syncItems.rows,
+          securityEvents: securityEvents.rows, appPermissions: appGrants.rows,
+          cloudFileMetadata: cloudFiles.rows
+        },
+        exclusions: ["passwords and password hashes", "session and application credentials", "password reset and OIDC secrets", "binary file contents"]
+      });
     }
 
     if (req.method === "POST" && url.pathname === "/v1/auth/logout") {
