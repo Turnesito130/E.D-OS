@@ -50,16 +50,20 @@ int main(void) {
     assert(edos_scheduler_validate(&s));
     current = edos_scheduler_schedule(&s);
     assert(current && current->id == b);
-    assert(edos_task_set_state(&s, b, EDOS_TASK_EXITED));
-    assert(edos_scheduler_validate(&s));
+    /* A running task cannot be marked EXITED or blocked without a real switch. */
+    assert(!edos_task_set_state(&s, b, EDOS_TASK_EXITED));
+    assert(edos_task_set_state(&s, b, EDOS_TASK_BLOCKED));
+    assert(edos_task_set_state(&s, a, EDOS_TASK_EXITED));
     /* EXITED slots are retained until explicit reap; creation must not overwrite them. */
     ed_u64 c = edos_task_create(&s, task_a, 0);
     assert(c && c != a && c != b);
-    assert(s.tasks[1].id == b && s.tasks[1].state == EDOS_TASK_EXITED);
-    assert(edos_task_set_state(&s, a, EDOS_TASK_EXITED));
+    assert(s.tasks[1].id == b && s.tasks[1].state == EDOS_TASK_BLOCKED);
     edos_task_t *next = edos_scheduler_schedule(&s);
     assert(next && next->id == c && next->state == EDOS_TASK_RUNNING);
+    assert(!edos_task_set_state(&s, c, EDOS_TASK_EXITED));
+    assert(edos_task_set_state(&s, c, EDOS_TASK_BLOCKED));
     assert(edos_task_set_state(&s, c, EDOS_TASK_EXITED));
+    assert(edos_task_set_state(&s, b, EDOS_TASK_EXITED));
     assert(edos_scheduler_schedule(&s) == 0);
     assert(edos_scheduler_validate(&s));
     assert(!edos_task_reap(&s, 9999));
@@ -125,6 +129,14 @@ int main(void) {
     assert(preempt.tasks[2].interrupt_frame == saved_frame_c);
     assert(preempt.current_id == pa);
     assert(preempt.preemptive_switches == 3U);
+    /* A task becomes reapable only after an interrupt switches away from it. */
+    assert(edos_task_request_exit(&preempt, pa));
+    assert(!edos_task_request_exit(&preempt, pa));
+    assert(edos_scheduler_timer_switch(saved_frame_a) == saved_frame_b);
+    assert(preempt.tasks[0].state == EDOS_TASK_EXITED);
+    assert(preempt.current_id == pb);
+    assert(edos_task_reap(&preempt, pa));
+    assert(!edos_task_reap(&preempt, pa));
     assert(edos_scheduler_validate(&preempt));
 
     puts("SCHEDULER_TESTS_OK");
