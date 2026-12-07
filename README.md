@@ -1,1 +1,1 @@
-# E.D-OS
+# Eden-OS
