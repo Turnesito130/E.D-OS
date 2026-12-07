@@ -116,6 +116,6 @@
   }
 
   window.EDOSyncQueue = Object.freeze({
-    read, write, readCache, writeCache, enqueue, remove, removeIfUnchanged, markConflict, STORAGE_KEY, CACHE_KEY, MAX_ITEMS, MAX_PAYLOAD_BYTES
+    read, write, readCache, writeCache, enqueue, remove, removeIfUnchanged, markConflict, STORAGE_KEY, CACHE_KEY, MAX_ITEMS, MAX_PAYLOAD_BYTES, MAX_LOCAL_STORE_BYTES
   });
 })();
