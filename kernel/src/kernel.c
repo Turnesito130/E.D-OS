@@ -93,8 +93,12 @@ static void ring3_exit_callback(ed_u64 status, void *opaque){
 u64 kernel_syscall_entry(u64 number,u64 arg0,u64 arg1){
     return edos_syscall_dispatch(number,arg0,arg1,&ring3_syscall_context);
 }
-/* Experimental Ring 3 path: intentionally not enabled in the boot sequence until its isolation and syscall return path are validated end-to-end. */
-static int __attribute__((unused)) ring3_user_mode_test(edos_paging_space_t *space){
+/* Ring 3 smoke test: exercises the user transition and int 0x80 syscall path in QEMU. This is not yet a multi-process isolation model. */
+static int ring3_user_mode_test(edos_paging_space_t *kernel_space){
+    edos_paging_space_t user_space;
+    if(!edos_paging_create_user_space(&user_space,kernel_space)){
+        serial("RING3_ADDRESS_SPACE_ERROR\n");return 0;
+    }
     void *code_page=pmm_alloc_page();
     void *data_page=pmm_alloc_page();
     void *stack_page=pmm_alloc_page();
@@ -119,18 +123,22 @@ static int __attribute__((unused)) ring3_user_mode_test(edos_paging_space_t *spa
     u64 code_pa=(u64)(unsigned long long)code_page-memory_hhdm_offset();
     u64 data_pa=(u64)(unsigned long long)data_page-memory_hhdm_offset();
     u64 stack_pa=(u64)(unsigned long long)stack_page-memory_hhdm_offset();
-    int code_mapped=edos_paging_map_4k(space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
-    int data_mapped=code_mapped&&edos_paging_map_4k(space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
-    int stack_mapped=data_mapped&&edos_paging_map_4k(space,RING3_STACK_VA,stack_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
+    int code_mapped=edos_paging_map_4k(&user_space,RING3_CODE_VA,code_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_USER);
+    int data_mapped=code_mapped&&edos_paging_map_4k(&user_space,RING3_DATA_VA,data_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
+    int stack_mapped=data_mapped&&edos_paging_map_4k(&user_space,RING3_STACK_VA,stack_pa,EDOS_PAGE_PRESENT|EDOS_PAGE_WRITE|EDOS_PAGE_USER);
     if(!stack_mapped){
-        if(data_mapped){u64 ignored;(void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");}
-        if(code_mapped){u64 ignored;(void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);__asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");}
+        if(data_mapped){u64 ignored;(void)edos_paging_unmap_4k(&user_space,RING3_DATA_VA,&ignored);}
+        if(code_mapped){u64 ignored;(void)edos_paging_unmap_4k(&user_space,RING3_CODE_VA,&ignored);}
         (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
         serial("RING3_MAP_ERROR\n");return 0;
     }
-    __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
-    __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
-    __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
+    u64 flags=0,physical=0;
+    if(!edos_paging_translate(&user_space,RING3_CODE_VA,&physical,&flags)||
+       !(flags&EDOS_PAGE_USER)||
+       !edos_paging_translate(&user_space,RING3_DATA_VA,&physical,&flags)||
+       !(flags&EDOS_PAGE_USER)||!(flags&EDOS_PAGE_WRITE)){
+        serial("RING3_PERMISSION_TEST_ERROR\n");return 0;
+    }
     ring3_write_seen=0;ring3_exit_status=~0ULL;
     ring3_syscall_context.user_start=RING3_CODE_VA;
     ring3_syscall_context.user_end=RING3_DATA_VA+4096ULL;
@@ -142,17 +150,15 @@ static int __attribute__((unused)) ring3_user_mode_test(edos_paging_space_t *spa
     if(!edos_tss_set_rsp0(ring3_kernel_stack+sizeof(ring3_kernel_stack))||
        !edos_context_init(&ring3_user_context,ring3_enter_stack,sizeof(ring3_enter_stack),ring3_enter_task,ring3_return_trap)){
         (void)edos_tss_set_rsp0(kernel_stack_top);
-        u64 ignored;(void)edos_paging_unmap_4k(space,RING3_STACK_VA,&ignored);
-        (void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);
-        (void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);
-        __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
-        __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
-        __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
-        (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
         serial("RING3_CONTEXT_ERROR\n");return 0;
     }
+    u64 kernel_cr3=0;
+    __asm__ volatile("mov %%cr3, %0":"=r"(kernel_cr3));
+    u64 user_cr3=user_space.root_physical;
+    __asm__ volatile("mov %0, %%cr3"::"r"(user_cr3):"memory");
     edos_context_switch(&ring3_kernel_context,&ring3_user_context);
     __asm__ volatile("cli" ::: "memory");
+    __asm__ volatile("mov %0, %%cr3"::"r"(kernel_cr3):"memory");
     unsigned short kernel_data=0x10U;
     __asm__ volatile("mov %0, %%ds; mov %0, %%es; mov %0, %%ss"::"r"(kernel_data):"memory");
     (void)edos_tss_set_rsp0(kernel_stack_top);
@@ -161,14 +167,11 @@ static int __attribute__((unused)) ring3_user_mode_test(edos_paging_space_t *spa
         serial("RING3_SYSCALL_ERROR\n");return 0;
     }
     u64 ignored;
-    (void)edos_paging_unmap_4k(space,RING3_STACK_VA,&ignored);
-    (void)edos_paging_unmap_4k(space,RING3_DATA_VA,&ignored);
-    (void)edos_paging_unmap_4k(space,RING3_CODE_VA,&ignored);
-    __asm__ volatile("invlpg (%0)"::"r"(RING3_STACK_VA):"memory");
-    __asm__ volatile("invlpg (%0)"::"r"(RING3_DATA_VA):"memory");
-    __asm__ volatile("invlpg (%0)"::"r"(RING3_CODE_VA):"memory");
+    (void)edos_paging_unmap_4k(&user_space,RING3_STACK_VA,&ignored);
+    (void)edos_paging_unmap_4k(&user_space,RING3_DATA_VA,&ignored);
+    (void)edos_paging_unmap_4k(&user_space,RING3_CODE_VA,&ignored);
     (void)pmm_free_page(code_page);(void)pmm_free_page(data_page);(void)pmm_free_page(stack_page);
-    serial("RING3_USERMODE_OK\n");
+    serial("RING3_USERMODE_ISOLATED_SYSCALL_OK\n");
     return 1;
 }
 
@@ -383,6 +386,8 @@ if(*(volatile u64*)q!=0x45444f5350414745ULL||!edos_paging_unmap_4k(&active_space
 __asm__ volatile("invlpg (%0)"::"r"(live_va):"memory");
 *(volatile u64*)q=0;
 serial("PAGING_ACTIVE_MAP_OK\n");
+if(!ring3_user_mode_test(&active_space)){serial("RING3_USERMODE_TEST_FAILED\n");for(;;)__asm__ volatile("cli; hlt");}
+
 if(keyboard_ready)serial("PS2_KEYBOARD_IRQ_READY\n");
 u64 timer_start=edos_timer_ticks();
 while(edos_timer_ticks()-timer_start<3ULL)__asm__ volatile("hlt");
