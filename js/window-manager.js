@@ -38,7 +38,7 @@
 
   const frame = (name, src) => '<iframe class="app-frame" title="' + name + '" src="' + src + '"></iframe>';
   const definitions = {
-    'Google': '<div class="google-home"><div class="google-brand" aria-label="Google">Google</div><p class="window-note">Busca en Internet o escribe una dirección para abrir una página web real.</p><form data-google-search class="freedom-form"><label>Buscar en Google</label><input name="query" type="search" required maxlength="2048" autocomplete="off" placeholder="Busca en Google…"><button type="submit">Buscar en Google ↗</button></form><form data-google-address class="freedom-form"><label>Dirección web</label><input name="address" type="text" required maxlength="2048" autocomplete="url" placeholder="https://www.ejemplo.com"><button type="submit">Ir a la página ↗</button></form><div class="freedom-shortcuts"><span class="window-note">Servicios de Google · páginas oficiales</span><button type="button" data-google-url="https://www.google.com/">Buscar</button><button type="button" data-google-url="https://myaccount.google.com/">Mi cuenta</button><button type="button" data-google-url="https://mail.google.com/">Gmail</button><button type="button" data-google-url="https://drive.google.com/">Drive</button><button type="button" data-google-url="https://www.youtube.com/">YouTube</button><button type="button" data-google-url="https://maps.google.com/">Maps</button><button type="button" data-google-url="https://calendar.google.com/">Calendar</button><button type="button" data-google-url="https://photos.google.com/">Fotos</button><button type="button" data-google-url="https://docs.google.com/">Documentos</button><button type="button" data-google-url="https://translate.google.com/">Traductor</button></div><div class="google-recent"><strong>Últimas páginas abiertas</strong><div data-google-recent class="window-note">Todavía no has abierto ninguna página.</div></div><p class="window-note" data-google-status aria-live="polite">Google está listo. Inicia sesión en la página oficial de Google para usar tu cuenta.</p></div>',
+    'Google': '<div class="google-home" style="display:flex;flex-direction:column;height:100%;min-height:0"><div class="google-native-toolbar" style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;padding:0 0 12px;border-bottom:1px solid #eceef1;margin-bottom:12px"><strong style="font-size:13px;margin-right:5px">Internet</strong><button type="button" data-google-url="https://www.google.com/">Google</button><button type="button" data-google-url="https://chatgpt.com/">ChatGPT</button><button type="button" data-google-url="https://www.youtube.com/">YouTube</button><button type="button" data-google-url="https://mail.google.com/">Gmail</button><button type="button" data-google-url="https://drive.google.com/">Drive</button><button type="button" data-google-url="https://maps.google.com/">Maps</button></div><div data-google-web-surface style="position:relative;flex:1;min-height:220px;background:#fff;border:1px solid #e6e9ee;border-radius:12px;overflow:hidden"><p class="window-note" style="padding:18px">Abriendo Google…</p></div><form data-google-search class="freedom-form"><label>Buscar en Google</label><input name="query" type="search" required maxlength="2048" autocomplete="off" placeholder="Busca en Google…"><button type="submit">Buscar en Google ↗</button></form><form data-google-address class="freedom-form"><label>Dirección web</label><input name="address" type="text" required maxlength="2048" autocomplete="url" placeholder="https://www.ejemplo.com"><button type="submit">Ir a la página ↗</button></form><div class="google-recent"><strong>Últimas páginas abiertas</strong><div data-google-recent class="window-note">Todavía no has abierto ninguna página.</div></div><p class="window-note" data-google-status aria-live="polite">Google se abrirá dentro de Eden cuando se ejecute la versión de Windows.</p></div>',
     'Inicio': '<p class="window-note">Escritorio principal. Abre las aplicaciones desde el dock.</p><p class="window-note">Puedes mantener varias ventanas abiertas, moverlas, minimizarlas y maximizarlas.</p>',
     'Archivos': frame('Archivos', './apps/archivos.html'),
     'Ajustes': frame('Ajustes', './apps/ajustes.html'),
@@ -52,10 +52,42 @@
     'Notificaciones': '<div class="notification-toolbar"><p class="window-note">Avisos recientes de este navegador.</p><button type="button" class="window-control" data-clear-notifications>Limpiar</button></div><div data-notification-list></div>'
   };
 
+  function postNativeGoogle(action, extra = {}) {
+    const bridge = window.chrome?.webview;
+    if (!bridge || typeof bridge.postMessage !== 'function') return false;
+    const google = windows.get('Google');
+    const surface = google?.querySelector('[data-google-web-surface]');
+    const rect = surface?.getBoundingClientRect();
+    bridge.postMessage({
+      type: 'eden-google-surface',
+      action,
+      left: rect?.left ?? 0,
+      top: rect?.top ?? 0,
+      width: rect?.width ?? 0,
+      height: rect?.height ?? 0,
+      ...extra
+    });
+    return true;
+  }
+
+  function syncNativeGoogleSurface() {
+    const bridge = window.chrome?.webview;
+    if (!bridge || typeof bridge.postMessage !== 'function') return;
+    const google = windows.get('Google');
+    const visible = [...windows.values()].filter(win => !win.hidden);
+    const active = visible.sort((a, b) => Number(b.style.zIndex) - Number(a.style.zIndex))[0];
+    if (!google || google.hidden || active !== google) {
+      bridge.postMessage({ type: 'eden-google-surface', action: 'hide' });
+      return;
+    }
+    postNativeGoogle('rect');
+  }
+
   function focus(win) {
     topZ += 1;
     win.style.zIndex = String(topZ);
     win.focus({ preventScroll: true });
+    syncNativeGoogleSurface();
   }
 
   function cycleWindows() {
@@ -69,7 +101,7 @@
   }
   function close(name) {
     const win = windows.get(name);
-    if (win) { win.remove(); windows.delete(name); }
+    if (win) { win.remove(); windows.delete(name); syncNativeGoogleSurface(); }
   }
   function makeDraggable(win, bar) {
     let drag = null;
@@ -85,6 +117,7 @@
       const left = Math.max(0, Math.min(window.innerWidth - 140, drag.left + event.clientX - drag.x));
       const top = Math.max(0, Math.min(window.innerHeight - 90, drag.top + event.clientY - drag.y));
       win.style.left = left + 'px'; win.style.top = top + 'px'; win.style.transform = 'none';
+      if (win.dataset.appWindow === 'Google') syncNativeGoogleSurface();
     });
     const stop = () => { drag = null; };
     bar.addEventListener('pointerup', stop);
@@ -97,6 +130,17 @@
     const status = root.querySelector('[data-google-status]');
     const recent = root.querySelector('[data-google-recent]');
     if (!searchForm || !addressForm || !status) return;
+    const nativeMode = !!window.chrome?.webview;
+    const nativeSurface = root.querySelector('[data-google-web-surface]');
+    if (nativeMode) {
+      searchForm.hidden = true;
+      addressForm.hidden = true;
+      const recentBlock = root.querySelector('.google-recent');
+      if (recentBlock) recentBlock.hidden = true;
+      status.textContent = 'Google se está mostrando dentro de Eden. Las páginas y sesiones las gestiona el motor web de Windows.';
+    } else if (nativeSurface) {
+      nativeSurface.hidden = true;
+    }
     const HISTORY_KEY = 'eden-google-recent-v1';
     let history = [];
     try {
@@ -127,6 +171,11 @@
     }
 
     function openPage(destination, label) {
+      if (postNativeGoogle('navigate', { url: destination, label })) {
+        status.textContent = 'Abriendo ' + label + ' dentro de Eden…';
+        remember(destination, label);
+        return;
+      }
       const opened = window.open(destination, 'edenInternet');
       if (opened) {
         try { opened.opener = null; } catch (_) {}
@@ -176,6 +225,7 @@
       button.addEventListener('click', () => launch(button.dataset.googleUrl, button.textContent.trim()));
     });
     renderHistory();
+    if (nativeMode) postNativeGoogle('show', { url: 'https://www.google.com/' });
   }
 
   function bindBrowser(root) {
@@ -272,8 +322,10 @@
     });
     win.querySelector('.close').addEventListener('click', () => close(name));
     if (window.innerWidth < 620) win.classList.add('mobile-window');
+    syncNativeGoogleSurface();
   }
 
+  window.addEventListener('resize', syncNativeGoogleSurface);
   document.addEventListener('ed-os:open-app', event => { if (event.detail && typeof event.detail.name === 'string') open(event.detail.name); });
   document.querySelectorAll('[data-app]').forEach(button => button.addEventListener('click', () => open(button.dataset.app)));
   document.getElementById('ed')?.addEventListener('click', () => open('Asistente Eden'));
