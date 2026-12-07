@@ -808,7 +808,8 @@ const server = createServer(async (req, res) => {
         return send(res, 400, { error: error.message });
       }
       const result = await pool.query(
-        `SELECT item_key, payload, version, deleted, updated_at
+        `SELECT item_key, payload, version, deleted,
+                 to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
            FROM sync_items
           WHERE account_id = $1
             AND ($2::timestamptz IS NULL OR (updated_at, item_key) < ($2::timestamptz, $3::text))
