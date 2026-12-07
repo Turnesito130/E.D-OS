@@ -104,13 +104,13 @@ body{background:radial-gradient(ellipse at 12% 8%,#e9e5dc 0,transparent 38%),rad
 .widget,.choice{backdrop-filter:blur(18px)}
 
 /* Pantalla inicial: únicamente la frase, escrita a mano en pantalla. */
-#welcome{position:absolute;inset:0;justify-content:center;align-items:center;text-align:center;padding:24px;background:#f8f7f2;touch-action:none;overflow:hidden}
+#welcome{position:absolute;inset:0;justify-content:center;align-items:center;text-align:center;padding:24px;background:radial-gradient(ellipse at 18% 18%,rgba(255,111,190,.62),transparent 42%),radial-gradient(ellipse at 86% 22%,rgba(67,205,255,.62),transparent 43%),radial-gradient(ellipse at 50% 88%,rgba(132,91,255,.72),transparent 52%),linear-gradient(145deg,#17275c 0%,#273c82 48%,#40235f 100%);touch-action:none;overflow:hidden}
 #welcome .welcome-lettering{display:block;width:min(94%,340px);height:auto;overflow:visible}
-#welcome .write-line{font-family:"Segoe Print","Bradley Hand","Comic Sans MS",cursive;font-size:49px;font-style:italic;font-weight:400;fill:transparent;stroke:#34443a;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:900;stroke-dashoffset:900;animation:letter-write 2.4s ease forwards}
+#welcome .write-line{font-family:"Segoe Print","Bradley Hand","Comic Sans MS",cursive;font-size:49px;font-style:italic;font-weight:400;fill:transparent;stroke:#ffffff;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:900;stroke-dashoffset:900;animation:letter-write 2.4s ease forwards}
 #welcome .line-two{font-size:52px;stroke-dasharray:600;stroke-dashoffset:600;animation-name:letter-write-short;animation-delay:.75s}
-@keyframes letter-write{0%{stroke-dashoffset:900;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
+@keyframes letter-write{0%{stroke-dashoffset:900;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#ffffff}}
 @keyframes letter-write-short{0%{stroke-dashoffset:600;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
-#screen:has(#welcome.active){background:#f8f7f2}
+#screen:has(#welcome.active){background:linear-gradient(145deg,#17275c,#273c82 48%,#40235f)}
 #phone,#screen,#welcome{touch-action:none}
 </style></head>
 <body><main class="stage"><aside class="intro"><h1>Eden <span style="font-weight:400;color:#9b927f">/</span> G-Phone</h1><p>Una experiencia móvil serena, cuidada hasta el último detalle.</p><p class="tiny">Prototipo interactivo. Las funciones de red, cuentas, llamadas y transferencia siguen siendo demostraciones visuales.</p><span class="pill">EDEN · MOBILE EXPERIENCE</span></aside>
