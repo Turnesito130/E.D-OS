@@ -121,6 +121,27 @@ main{grid-template-columns:286px minmax(0,1fr);gap:24px;padding:24px 34px 112px;
 :root[data-theme="dark"] #accessSubmit{background:linear-gradient(110deg,#536fcf,#796bd0);color:white}
 @media(max-width:700px){.top{height:62px;padding:0 18px}main{height:auto;min-height:calc(100vh - 62px);padding:12px 14px 112px;gap:14px}.workspace{min-height:260px}.sidebar{gap:12px}.panel{padding:14px}.dock-wrap{bottom:14px}.dock{gap:5px;padding:7px 9px}.app{width:36px;height:36px}.ed{width:34px;height:34px}}
 
+
+/* Notificaciones del escritorio: resumen compacto y texto completo al pasar el cursor */
+.notifications-panel{min-width:0}
+.notification-toolbar{display:flex;align-items:center;justify-content:space-between}
+.notification-toolbar h2{margin:0 0 14px}
+.notification-count{display:grid;place-items:center;min-width:23px;height:23px;padding:0 6px;border-radius:99px;background:#637de5;color:white;font-size:11px;font-weight:750;margin-top:-12px}
+.notification-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:12px 0;border:0;border-top:1px solid rgba(145,160,188,.16);background:transparent;text-align:left;color:inherit;cursor:pointer}
+.notification-item:hover,.notification-item:focus-visible{background:rgba(105,130,205,.07);outline:none}
+.notification-app{flex:0 0 34px;height:34px;display:grid;place-items:center;border-radius:11px;color:white;font-weight:800;font-size:15px}
+.notification-app.gmail{background:#e85b50}.notification-app.messages{background:#4b9b79}.notification-app.youtube{background:#e52d27}
+.notification-copy{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.notification-copy strong{font-size:11px;color:#394761}
+.notification-preview{font-size:11px;line-height:1.45;color:#65738c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notification-copy small{font-size:10px;color:#98a3b6}
+.notification-hint{padding-top:9px;font-size:10px;color:#98a3b6}
+.notification-item::after{content:attr(data-full);position:fixed;z-index:30;left:310px;max-width:min(360px,calc(100vw - 340px));padding:12px 14px;border:1px solid rgba(255,255,255,.95);border-radius:12px;background:rgba(35,46,69,.97);color:#fff;font-size:12px;line-height:1.5;white-space:normal;box-shadow:0 12px 35px rgba(25,38,65,.22);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(4px);transition:opacity .14s,transform .14s}
+.notification-item:hover::after,.notification-item:focus-visible::after{opacity:1;visibility:visible;transform:translateY(0)}
+:root[data-theme="dark"] .notification-copy strong{color:#edf1fb}
+:root[data-theme="dark"] .notification-preview{color:#c0cbe0}
+@media(max-width:700px){.notification-item::after{position:absolute;left:14px;right:14px;max-width:none;transform:translateY(0)}.notifications-panel{position:relative}}
+
 </style>
 </head>
 <body>
@@ -130,10 +151,11 @@ main{grid-template-columns:286px minmax(0,1fr);gap:24px;padding:24px 34px 112px;
 <section class="panel"><h2>Tareas</h2><div class="sub">Tu espacio de organización</div>
 <div id="tasks"><label class="task"><input type="checkbox"><span>Explorar Eden-OS</span></label><label class="task"><input type="checkbox"><span>Organizar mis ideas</span></label></div>
 <button class="add" id="addTask">＋ Añadir tarea</button></section>
-<section class="panel"><h2>Dispositivos</h2><div class="sub">Tu ecosistema conectado</div>
-<div class="device"><div class="device-icon">▣</div><div><strong>Este ordenador</strong><small>Dispositivo actual</small></div><span class="status"></span></div>
-<div class="device"><div class="device-icon">▯</div><div><strong>Añadir dispositivo</strong><small>Conecta otro equipo más adelante</small></div><span class="status"></span></div>
-</section>
+<section class="panel notifications-panel"><div class="notification-toolbar"><h2>Notificaciones</h2><span class="notification-count">3</span></div><div class="sub">Tus mensajes recientes</div>
+<button class="notification-item" type="button" data-full="Hola, quería preguntarte si este fin de semana te viene bien quedar. ¡Hace mucho que no hablamos!"><span class="notification-app gmail">M</span><span class="notification-copy"><strong>María · Gmail</strong><span class="notification-preview">«Hola, quería preguntarte si este fin de semana…»</span><small>Hace 2 min</small></span></button>
+<button class="notification-item" type="button" data-full="Acuérdate de llamarme cuando termines los deberes, por favor."><span class="notification-app messages">✉</span><span class="notification-copy"><strong>Papá · Mensajes</strong><span class="notification-preview">«Acuérdate de llamarme cuando…»</span><small>Hace 8 min</small></span></button>
+<button class="notification-item" type="button" data-full="¡He encontrado un vídeo que creo que te va a encantar!"><span class="notification-app youtube">▶</span><span class="notification-copy"><strong>YouTube</strong><span class="notification-preview">«¡He encontrado un vídeo que creo…»</span><small>Hace 21 min</small></span></button>
+<div class="notification-hint">Pasa el cursor sobre un aviso para leerlo completo</div></section>
 </aside>
 <section class="panel"><h2>Estado del sistema</h2><div class="sub">Diagnóstico del navegador y recursos web</div><div id="systemHealth" aria-live="polite"></div></section>
 <section class="workspace" aria-label="Espacio de trabajo"><div class="orb"></div><div class="welcome"><h1>Tu espacio.</h1><p>Todo empieza aquí.</p></div></section>
