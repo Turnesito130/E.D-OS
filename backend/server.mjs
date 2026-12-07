@@ -32,6 +32,9 @@ const rateLimiter = createRateLimiter({ limit: 20, windowMs: 60_000, maxEntries:
 // Additional protection for password registration/login attempts. This in-memory
 // limiter is per process; production deployments need a shared store across instances.
 const authRateLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxEntries: 5_000 });
+// Reauthentication-heavy account actions use their own budget so they do not
+// consume the login/register attempt allowance.
+const sensitiveRateLimiter = createRateLimiter({ limit: 5, windowMs: 15 * 60_000, maxEntries: 5_000 });
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean));
 const CLOUD_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const CLOUD_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
@@ -865,7 +868,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/auth/change-password") {
-      if (!rateLimit(req, res, authRateLimiter)) return;
+      if (!rateLimit(req, res, sensitiveRateLimiter)) return;
       const body = await readJson(req);
       if (typeof body.currentPassword !== "string" || typeof body.newPassword !== "string" ||
           body.newPassword.length < 12 || body.newPassword.length > 200) {
@@ -897,7 +900,7 @@ const server = createServer(async (req, res) => {
     // required and secret material (password hashes, session tokens, app tokens)
     // is deliberately excluded. Cloud export contains metadata, not file bytes.
     if (req.method === "POST" && url.pathname === "/v1/account/export") {
-      if (!rateLimit(req, res, authRateLimiter)) return;
+      if (!rateLimit(req, res, sensitiveRateLimiter)) return;
       const body = await readJson(req);
       if (typeof body.password !== "string" || body.password.length > 200) {
         return send(res, 400, { error: "Confirma tu contraseña para preparar la exportación." });
