@@ -84,8 +84,14 @@ int main(void) {
                                      kernel_message, 1U));
     assert(((unsigned char *)pages[13])[0] == readonly_before);
     assert(!edos_paging_copy_to_user(&user_space, va, kernel_message, 1U));
+    unsigned char long_kernel_message[4103];
+    memset(long_kernel_message, 0x5a, sizeof(long_kernel_message));
     assert(!edos_paging_copy_to_user(&user_space, user_va + 4090ULL,
-                                     kernel_message, 20ULL));
+                                     long_kernel_message, sizeof(long_kernel_message)));
+    /* A rejected multi-page copy must not modify its writable prefix. */
+    assert(memcmp((unsigned char *)pages[11] + 4090U, kernel_message, 6U) == 0);
+    assert(memcmp((unsigned char *)pages[12], kernel_message + 6U,
+                  sizeof(kernel_message) - 1U - 6U) == 0);
 
     assert(!edos_paging_copy_from_user(&user_space, copied_message, va,
                                        sizeof(user_message) - 1U));
