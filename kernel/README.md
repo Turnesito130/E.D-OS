@@ -6,7 +6,7 @@ E.D-OS utiliza un kernel propio. Limine es el bootloader; Linux se estudia como 
 
 La ejecución completa de GitHub Actions en la rama `arquitectura/0.1` (commit `ce041be4`) pasó las pruebas host, compiló la ISO híbrida y arrancó el kernel en QEMU BIOS y UEFI con OVMF. También arrancó en una máquina QEMU tipo PC con disco IDE y verificó lectura/escritura ATA PIO.
 
-En la rama `kernel/address-space-isolation-v2`, el commit `4687aa4a404a4d3afb85cfc375fffea8fe92e3ff` pasó GitHub Actions 430: todas las pruebas unitarias, compilación ELF/ISO, arranque BIOS y UEFI, prueba ATA PIO y entrada de teclado PS/2 mediante QMP. Los registros serie BIOS y UEFI confirman `RING3_SYSCALL_WRITE_OK` y `RING3_USERMODE_ISOLATED_SYSCALL_OK`, ya usando copia validada de memoria de usuario. Tras las pruebas, el kernel provoca deliberadamente un page fault sobre una dirección desmapeada para comprobar el diagnóstico de excepciones.
+En la rama `kernel/address-space-isolation-v2`, el commit `bf727b7bf0c64149f1dd27d2e8ed5d20f407499c` pasó GitHub Actions 433: todas las pruebas unitarias, compilación ELF/ISO, arranque BIOS y UEFI, prueba ATA PIO y entrada de teclado PS/2 mediante QMP. Los registros serie BIOS y UEFI confirman `RING3_SYSCALL_WRITE_OK` y `RING3_USERMODE_ISOLATED_SYSCALL_OK`, ya usando copia validada de memoria de usuario y liberando las tablas privadas al terminar. Tras las pruebas, el kernel provoca deliberadamente un page fault sobre una dirección desmapeada para comprobar el diagnóstico de excepciones.
 
 En BIOS y UEFI se verificó:
 - PMM con registro de propiedad de páginas y heap slab.
@@ -46,6 +46,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 - La prueba usa un CR3 de usuario separado: espacio inferior privado y mapeos del kernel compartidos en la mitad superior con el bit USER desactivado.
 - `edos_paging_copy_from_user` comprueba PRESENT y USER en cada nivel de las tablas, copia por páginas y rechaza direcciones de kernel o páginas no accesibles desde Ring 3.
 - El dispatcher `WRITE` copia a un búfer del kernel en bloques de 256 bytes antes de llamar al callback, limitando el uso de pila y evitando entregar punteros de usuario directamente.
+- `edos_paging_release_user_tables` libera la raíz y las tablas privadas inferiores sin tocar los mapeos compartidos del kernel; los marcos de datos mapeados siguen siendo responsabilidad del llamador.
 
 **Límites:** sigue sin existir un ABI de syscalls estable, `copy_to_user`, recuperación ante page faults durante copias, planificador de procesos Ring 3, gestión completa de procesos ni validación de aislamiento entre múltiples procesos concurrentes. La copia de entrada validada y la prueba Ring 3 se ejecutaron correctamente en QEMU BIOS y UEFI en la ejecución 430.
 
@@ -57,7 +58,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 - Prueba QEMU adopta el CR3 de Limine, mapea una dirección libre, verifica un alias físico, desmapea e invalida TLB con `invlpg`.
 - Page fault controlado registra vector, error, RIP y CR2.
 
-**Límites:** el espacio de usuario separado solo se utiliza en la prueba de humo; no hay todavía un ciclo de vida de procesos ni destrucción/liberación completa de sus tablas de páginas. El page fault es diagnóstico; no hay recuperación ni demanda de páginas.
+**Límites:** el espacio de usuario separado solo se utiliza en la prueba de humo; no hay todavía un ciclo de vida completo de procesos ni gestión automática de propiedad de marcos de datos. El page fault es diagnóstico; no hay recuperación ni demanda de páginas.
 
 ## Almacenamiento y sistemas de archivos
 
@@ -79,7 +80,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 
 ## Pendiente principal
 
-Completar el modelo de procesos Ring 3, syscall ABI y copia segura de memoria de usuario; liberar tablas de páginas al destruir espacios; recuperación de page faults, APIC/IOAPIC, SMP, drivers DMA/AHCI/NVMe, red, directorios/permisos/journal, pruebas de estrés y hardware físico.
+Completar el modelo de procesos Ring 3, syscall ABI y copy_to_user; integrar propiedad y liberación automática de marcos de datos; recuperación de page faults, APIC/IOAPIC, SMP, drivers DMA/AHCI/NVMe, red, directorios/permisos/journal, pruebas de estrés y hardware físico.
 
 ## Construcción
 
