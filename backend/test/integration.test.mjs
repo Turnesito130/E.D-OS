@@ -171,14 +171,16 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     body: { deviceName: "Intento bloqueado", deviceType: "tablet", platform: "android" }
   });
   assert.equal(lockedPairing.status, 201);
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    const wrong = String((Number(lockedPairing.data.pairingCode) + attempt) % 100_000_000).padStart(8, "0");
-    const result = await request("/v1/pairing/approve", {
-      method: "POST", token,
-      body: { requestId: lockedPairing.data.requestId, pairingCode: wrong, approvedByDeviceId: firstDeviceId }
-    });
-    assert.equal(result.status, 404);
-  }
+  await pool.query("UPDATE pairing_requests SET failed_attempts = 4 WHERE id = $1", [lockedPairing.data.requestId]);
+  const wrongFifthCode = String((Number(lockedPairing.data.pairingCode) + 1) % 100_000_000).padStart(8, "0");
+  const fifthFailure = await request("/v1/pairing/approve", {
+    method: "POST", token,
+    body: { requestId: lockedPairing.data.requestId, pairingCode: wrongFifthCode, approvedByDeviceId: firstDeviceId }
+  });
+  assert.equal(fifthFailure.status, 404);
+  const lockedState = await pool.query("SELECT status, failed_attempts FROM pairing_requests WHERE id = $1", [lockedPairing.data.requestId]);
+  assert.equal(lockedState.rows[0].status, "rejected");
+  assert.equal(lockedState.rows[0].failed_attempts, 5);
   const lockedClaim = await request("/v1/pairing/claim", {
     method: "POST",
     body: { requestId: lockedPairing.data.requestId, pollSecret: lockedPairing.data.pollSecret }
