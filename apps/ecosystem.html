@@ -76,7 +76,7 @@ footer{font-size:10px;color:#a1a8b1;text-align:center;padding:20px}
 <script>
 (() => {
 'use strict';
-let token = null, account = null, devices = [], googleOnboardingToken = null;
+let token = null, account = null, devices = [], googleOnboardingToken = null, googlePopup = null;
 let appCapabilities = [], appPermissionGrants = [];
 let pairingPollTimer = null, pairingExpiresAt = 0;
 const $ = id => document.getElementById(id);
@@ -178,18 +178,29 @@ async function refresh() {
   try {
     const {data} = await call('/v1/devices');
     devices = data.devices || [];
+    const currentResponse = await call('/v1/account/me');
+    const currentDeviceId = currentResponse.data.account?.device_id || null;
     $('devices').replaceChildren();
     $('approver').replaceChildren();
     if (!devices.length) $('devices').textContent = 'Todavía no hay dispositivos vinculados. Registra el primero para activar la aprobación de nuevos equipos.';
     devices.forEach(device => {
       const row=document.createElement('div'); row.className='device';
       const info=document.createElement('span'); info.textContent=device.device_name;
-      const meta=document.createElement('small'); meta.textContent=device.device_type+' · '+device.platform;
+      const meta=document.createElement('small'); meta.textContent=device.device_type+' · '+device.platform+(device.id===currentDeviceId?' · Este dispositivo':'');
       info.append(meta);
       const revoke=document.createElement('button'); revoke.textContent='Revocar'; revoke.addEventListener('click',()=>revokeDevice(device.id));
       row.append(info,revoke); $('devices').append(row);
-      const option=document.createElement('option'); option.value=device.id; option.textContent=device.device_name; $('approver').append(option);
+      if(device.id===currentDeviceId) {
+        const option=document.createElement('option'); option.value=device.id; option.textContent=device.device_name+' (este dispositivo)'; $('approver').append(option);
+      }
     });
+    if (!currentDeviceId || !$('approver').options.length) {
+      const option=document.createElement('option'); option.value=''; option.textContent='Esta sesión no está vinculada a un dispositivo'; $('approver').append(option);
+      $('approve').disabled=true;
+      status('pairStatus','Para aprobar equipos, inicia sesión desde un dispositivo ya vinculado a esta sesión. Las sesiones antiguas sin vínculo no pueden aprobar emparejamientos.');
+    } else {
+      $('approve').disabled=false;
+    }
   } catch(e) { status('pairStatus',e.message); }
 }
 async function revokeDevice(id) {
@@ -202,15 +213,16 @@ $('register').onclick=()=>auth('register');
 $('googleLogin').onclick=()=>{
   try {
     if(!api() || !/^https:\/\//i.test(api())) throw new Error('Introduce primero la dirección HTTPS de la API.');
-    const popup=window.open(api()+'/v1/auth/google/start','eden-google-auth','popup,width=520,height=680');
-    if(!popup) throw new Error('El navegador ha bloqueado la ventana. Permite ventanas emergentes para Eden.');
+    googlePopup=window.open(api()+'/v1/auth/google/start','eden-google-auth','popup,width=520,height=680');
+    if(!googlePopup) throw new Error('El navegador ha bloqueado la ventana. Permite ventanas emergentes para Eden.');
     status('authStatus','Completa la verificación de Google en la ventana abierta.');
   } catch(e) { status('authStatus',e.message); }
 };
 window.addEventListener('message',event=>{
   let expectedOrigin;
   try { expectedOrigin=new URL(api()).origin; } catch { return; }
-  if(event.origin!==expectedOrigin || !event.data || typeof event.data.type!=='string') return;
+  if(event.origin!==expectedOrigin || event.source!==googlePopup || !event.data || typeof event.data.type!=='string') return;
+  googlePopup=null;
   if(event.data.type==='eden-auth-success' && event.data.data) {
     googleOnboardingToken=null; show('googleOnboarding',false);
     enter(event.data.data); status('authStatus','Has iniciado sesión con tu Eden ID.');
