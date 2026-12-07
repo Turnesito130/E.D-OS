@@ -7,6 +7,7 @@ import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
 import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
 import { isTrustedApproverSession } from "./auth-policy.mjs";
+import { nextPairingFailure } from "./pairing-policy.mjs";
 import { decodeSyncCursor, encodeSyncCursor, parseSyncLimit } from "./sync-core.mjs";
 import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
 
@@ -525,22 +526,26 @@ const server = createServer(async (req, res) => {
         }
         const request = pending.rows[0];
         if (!safeHashEqual(body.pairingCode, request.code_hash)) {
+          const failure = nextPairingFailure(request.failed_attempts);
+          if (!failure) {
+            await client.query("ROLLBACK");
+            return send(res, 410, { error: "La solicitud está bloqueada o ya alcanzó el máximo de intentos." });
+          }
           const failedAttempts = await client.query(
             `UPDATE pairing_requests
-                SET failed_attempts = failed_attempts + 1,
-                    status = CASE WHEN failed_attempts + 1 >= 5 THEN 'rejected' ELSE status END
+                SET failed_attempts = $2,
+                    status = CASE WHEN $3 THEN 'rejected' ELSE status END
               WHERE id = $1
               RETURNING failed_attempts, status`,
-            [request.id]
+            [request.id, failure.attempts, failure.locked]
           );
           await auditSecurityEvent(client, account.id, "device.pairing.code_failed", req, {
             requestId: request.id,
             failedAttempts: failedAttempts.rows[0].failed_attempts
           });
           await client.query("COMMIT");
-          const locked = failedAttempts.rows[0].status === "rejected";
           return send(res, 404, {
-            error: locked
+            error: failure.locked
               ? "Solicitud bloqueada tras cinco códigos incorrectos. Crea una nueva solicitud."
               : "Código incorrecto. La solicitud sigue disponible con intentos limitados."
           });
