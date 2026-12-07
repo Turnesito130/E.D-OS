@@ -6,7 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
 import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
-import { isTrustedApproverSession } from "./auth-policy.mjs";
+import { isTrustedApproverSession, canRegisterInitialDevice } from "./auth-policy.mjs";
 import { nextPairingFailure } from "./pairing-policy.mjs";
 import { decodeSyncCursor, encodeSyncCursor, parseSyncLimit } from "./sync-core.mjs";
 import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
@@ -1034,9 +1034,6 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/v1/devices") {
       const body = await readJson(req);
       if (!validDeviceInput(body)) return send(res, 400, { error: "Datos del dispositivo no válidos." });
-      if (account.device_id) {
-        return send(res, 409, { error: "Esta sesión ya está vinculada a un dispositivo." });
-      }
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
@@ -1046,9 +1043,9 @@ const server = createServer(async (req, res) => {
           "SELECT 1 FROM devices WHERE account_id = $1 AND revoked_at IS NULL LIMIT 1",
           [account.id]
         );
-        if (existingDevices.rowCount) {
+        if (!canRegisterInitialDevice(account.device_id, existingDevices.rowCount)) {
           await client.query("ROLLBACK");
-          return send(res, 409, { error: "Esta cuenta ya tiene un dispositivo. Para añadir otro, utiliza el emparejamiento aprobado." });
+          return send(res, 409, { error: "Esta cuenta ya tiene un dispositivo o la sesión ya está vinculada. Para añadir otro, utiliza el emparejamiento aprobado." });
         }
         const result = await client.query(
           `INSERT INTO devices (account_id, device_name, device_type, platform)
