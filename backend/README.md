@@ -189,3 +189,8 @@ Las solicitudes de emparejamiento admiten como máximo cinco códigos de aprobac
 ## Resistencia a la enumeración de cuentas
 
 El backend genera un hash scrypt ficticio aleatorio al arrancar y lo verifica cuando el correo no corresponde a una cuenta activa. Así se reduce la diferencia temporal entre un correo inexistente y una contraseña incorrecta. Esto es una mitigación parcial, no una garantía de tiempo constante ni un sustituto de rate limiting distribuido o MFA.
+
+
+## Registro del primer dispositivo
+
+El endpoint de inicialización bloquea la fila de la cuenta dentro de una transacción antes de comprobar si existe un dispositivo activo. La inserción, la vinculación de la sesión y el evento de auditoría se confirman juntos. Esto evita carreras entre dos altas simultáneas. Si la cuenta ya tiene un dispositivo activo, debe utilizarse el flujo de emparejamiento aprobado.
