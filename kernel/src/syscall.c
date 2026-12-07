@@ -11,9 +11,12 @@ ed_u64 edos_syscall_dispatch(ed_u64 number, ed_u64 arg0, ed_u64 arg1,
         if (arg0 < context->user_start || arg0 > context->user_end ||
             arg1 > context->user_end - arg0)
             return EDOS_SYSCALL_EFAULT;
-        if (!context->write) return EDOS_SYSCALL_ENOSYS;
-        return context->write((const char *)(unsigned long long)arg0,
-                              arg1, context->opaque) ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
+        if (!context->copy_from_user || !context->write) return EDOS_SYSCALL_ENOSYS;
+        char kernel_buffer[EDOS_SYSCALL_MAX_WRITE];
+        if (!context->copy_from_user(kernel_buffer, arg0, arg1, context->opaque))
+            return EDOS_SYSCALL_EFAULT;
+        return context->write(kernel_buffer, arg1, context->opaque)
+            ? EDOS_SYSCALL_OK : EDOS_SYSCALL_EFAULT;
     }
     case EDOS_SYSCALL_EXIT:
         if (context->exit) {
