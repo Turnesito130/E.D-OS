@@ -28,7 +28,10 @@ const EDEN_ID_FROM_EMAIL = process.env.EDEN_ID_FROM_EMAIL;
 const PAIRING_TTL_MINUTES = 5;
 const MAX_BODY_BYTES = 16 * 1024;
 const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined }) : null;
-const rateLimiter = createRateLimiter({ limit: 20, windowMs: 60_000, maxEntries: 5_000 });
+const configuredApiRateLimit = Number(process.env.EDEN_API_RATE_LIMIT || 20);
+const apiRateLimit = Number.isSafeInteger(configuredApiRateLimit) && configuredApiRateLimit >= 1 && configuredApiRateLimit <= 1_000
+  ? configuredApiRateLimit : 20;
+const rateLimiter = createRateLimiter({ limit: apiRateLimit, windowMs: 60_000, maxEntries: 5_000 });
 // Additional protection for password registration/login attempts. This in-memory
 // limiter is per process; production deployments need a shared store across instances.
 const authRateLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxEntries: 5_000 });
