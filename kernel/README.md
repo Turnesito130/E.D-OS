@@ -1,6 +1,6 @@
-# E.D-OS — kernel propio x86-64
+# Eden-OS — kernel propio x86-64
 
-E.D-OS utiliza un kernel propio. Limine es el bootloader; Linux se estudia como referencia, no se copia como kernel de E.D-OS.
+Eden-OS utiliza un kernel propio. Limine es el bootloader; Linux se estudia como referencia, no se copia como kernel de E.D-OS.
 
 ## Verificación confirmada
 
@@ -45,6 +45,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 - La IDT expone `int 0x80` a Ring 3 y el arranque incorpora una prueba de humo que entra en modo usuario, consulta PID, ejecuta `WRITE` y sale mediante `EXIT`.
 - La prueba usa un CR3 de usuario separado: espacio inferior privado y mapeos del kernel compartidos en la mitad superior con el bit USER desactivado.
 - `edos_paging_copy_from_user` comprueba PRESENT y USER en cada nivel de las tablas, copia por páginas y rechaza direcciones de kernel o páginas no accesibles desde Ring 3.
+- `edos_paging_copy_to_user` valida PRESENT, USER y WRITE en todos los niveles y en cada página de destino; prevalida el rango completo antes de modificar memoria, admite cruces de página y rechaza destinos de solo lectura sin dejar una escritura parcial.
 - El dispatcher `WRITE` copia a un búfer del kernel en bloques de 256 bytes antes de llamar al callback, limitando el uso de pila y evitando entregar punteros de usuario directamente.
 - `edos_paging_release_user_tables` libera la raíz y las tablas privadas inferiores sin tocar los mapeos compartidos del kernel; los marcos de datos mapeados siguen siendo responsabilidad del llamador.
 
@@ -80,7 +81,7 @@ En la prueba ATA PIO se utilizó un disco virtual IDE de 16 MiB: lectura del sec
 
 ## Pendiente principal
 
-Completar el modelo de procesos Ring 3, syscall ABI y copy_to_user; integrar propiedad y liberación automática de marcos de datos; recuperación de page faults, APIC/IOAPIC, SMP, drivers DMA/AHCI/NVMe, red, directorios/permisos/journal, pruebas de estrés y hardware físico.
+Completar el modelo de procesos Ring 3 y el syscall ABI; integrar propiedad y liberación automática de marcos de datos; recuperación de page faults, APIC/IOAPIC, SMP, drivers DMA/AHCI/NVMe, red, directorios/permisos/journal, pruebas de estrés y hardware físico.
 
 ## Construcción
 
