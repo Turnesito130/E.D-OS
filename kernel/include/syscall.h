@@ -16,6 +16,7 @@ typedef struct {
     ed_u64 user_end;
     ed_u64 pid;
     edos_scheduler_t *scheduler;
+    int (*copy_from_user)(void *destination, ed_u64 source, ed_u64 length, void *opaque);
     int (*write)(const char *buffer, ed_u64 length, void *opaque);
     void (*yield)(void *opaque);
     void (*exit)(ed_u64 status, void *opaque);
