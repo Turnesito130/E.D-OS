@@ -38,6 +38,7 @@
 
   const frame = (name, src) => '<iframe class="app-frame" title="' + name + '" src="' + src + '"></iframe>';
   const definitions = {
+    'Google': '<p class="window-note">Busca directamente en Google. Los resultados son los reales y se abrirán en una pestaña del navegador del ordenador.</p><form data-google-search class="freedom-form"><label>Buscar en Google</label><input name="query" type="search" required maxlength="2048" autocomplete="off" placeholder="¿Qué quieres buscar?"><button type="submit">Buscar en Google ↗</button></form><div class="freedom-shortcuts"><span class="window-note">Servicios de Google</span><button type="button" data-google-url="https://www.google.com/">Google</button><button type="button" data-google-url="https://maps.google.com/">Maps</button><button type="button" data-google-url="https://www.youtube.com/">YouTube</button><button type="button" data-google-url="https://drive.google.com/">Drive</button><button type="button" data-google-url="https://mail.google.com/">Gmail</button></div><p class="window-note" data-google-status aria-live="polite">Google está listo para buscar.</p>',
     'Inicio': '<p class="window-note">Escritorio principal. Abre las aplicaciones desde el dock.</p><p class="window-note">Puedes mantener varias ventanas abiertas, moverlas, minimizarlas y maximizarlas.</p>',
     'Archivos': frame('Archivos', './apps/archivos.html'),
     'Ajustes': frame('Ajustes', './apps/ajustes.html'),
@@ -88,6 +89,39 @@
     const stop = () => { drag = null; };
     bar.addEventListener('pointerup', stop);
     bar.addEventListener('pointercancel', stop);
+  }
+
+  function bindGoogle(root) {
+    const form = root.querySelector('[data-google-search]');
+    const status = root.querySelector('[data-google-status]');
+    if (!form || !status) return;
+    function launch(query) {
+      const value = String(query || '').trim();
+      if (!value) { status.textContent = 'Escribe algo para buscar.'; return; }
+      const destination = 'https://www.google.com/search?q=' + encodeURIComponent(value);
+      const opened = window.open(destination, '_blank');
+      if (opened) {
+        try { opened.opener = null; } catch (_) {}
+        status.textContent = 'Abriendo los resultados reales de Google…';
+      } else {
+        status.replaceChildren(document.createTextNode('El navegador bloqueó la pestaña nueva. '));
+        const link = document.createElement('a');
+        link.href = destination; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = 'Abrir resultados de Google'; status.append(link);
+      }
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      launch(form.querySelector('[name="query"]')?.value);
+    });
+    root.querySelectorAll('[data-google-url]').forEach(button => {
+      button.addEventListener('click', () => {
+        const destination = button.dataset.googleUrl;
+        const opened = window.open(destination, '_blank');
+        if (opened) { try { opened.opener = null; } catch (_) {} status.textContent = 'Abriendo ' + new URL(destination).hostname + '…'; }
+        else { status.textContent = 'El navegador ha bloqueado la pestaña nueva. Prueba a permitir ventanas emergentes para Eden-OS.'; }
+      });
+    });
   }
 
   function bindBrowser(root) {
@@ -168,6 +202,7 @@
     layer.append(win); windows.set(name, win);
     restoreGeometry(win, name);
     document.dispatchEvent(new CustomEvent('ed-os:window-opened', { detail: { name, element: win } }));
+    if (name === 'Google') bindGoogle(win);
     if (name === 'Navegador') bindBrowser(win);
     makeDraggable(win, win.querySelector('.window-head'));
     win.addEventListener('pointerdown', () => focus(win));
