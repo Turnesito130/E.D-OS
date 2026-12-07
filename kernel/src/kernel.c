@@ -93,7 +93,7 @@ static void ring3_exit_callback(ed_u64 status, void *opaque){
 u64 kernel_syscall_entry(u64 number,u64 arg0,u64 arg1){
     return edos_syscall_dispatch(number,arg0,arg1,&ring3_syscall_context);
 }
-/* Experimental Ring 3 path: intentionally not enabled in the boot sequence until its isolation and syscall return path are validated end-to-end. */
+/* Ring 3 smoke test: exercises the user transition and int 0x80 syscall path in QEMU. This is not yet a multi-process isolation model. */
 static int __attribute__((unused)) ring3_user_mode_test(edos_paging_space_t *space){
     void *code_page=pmm_alloc_page();
     void *data_page=pmm_alloc_page();
@@ -383,6 +383,8 @@ if(*(volatile u64*)q!=0x45444f5350414745ULL||!edos_paging_unmap_4k(&active_space
 __asm__ volatile("invlpg (%0)"::"r"(live_va):"memory");
 *(volatile u64*)q=0;
 serial("PAGING_ACTIVE_MAP_OK\n");
+if(!ring3_user_mode_test(&active_space)){serial("RING3_USERMODE_TEST_FAILED\n");for(;;)__asm__ volatile("cli; hlt");}
+
 if(keyboard_ready)serial("PS2_KEYBOARD_IRQ_READY\n");
 u64 timer_start=edos_timer_ticks();
 while(edos_timer_ticks()-timer_start<3ULL)__asm__ volatile("hlt");
