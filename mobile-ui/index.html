@@ -43,7 +43,7 @@
 .indicator{width:105px;height:4px;border-radius:10px;background:#ffffffd9;margin:17px auto 0}
 .panel{position:absolute;z-index:20;inset:0;padding:60px 20px 24px;background:#e9eee9ed;backdrop-filter:blur(30px);transform:translateY(-105%);transition:transform .38s cubic-bezier(.2,.8,.2,1);overflow:auto}
 .panel.open{transform:none}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}.panel h2{font-size:26px;margin:4px 0 18px;letter-spacing:-1px}.toggles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.toggle{padding:17px;border-radius:19px;background:#fff;border:1px solid #dfe5df;text-align:left;font-weight:650}.toggle span{display:block;font-size:22px;margin-bottom:10px}.toggle.on{background:#dce9df;border-color:#a9c2af}.brightness{width:100%;margin:22px 0;accent-color:#597b68}
-.app-screen{position:absolute;z-index:12;inset:0;background:#f6f7f3;transform:translateY(105%);transition:transform .32s;display:flex;flex-direction:column;padding:58px 22px 26px;overflow:auto}
+.notifications{position:absolute;z-index:21;inset:0;padding:62px 20px 24px;background:#e9eee9f2;backdrop-filter:blur(30px);transform:translateX(-105%);transition:transform .34s cubic-bezier(.2,.8,.2,1);overflow:auto}.notifications.open{transform:none}.notifications h2{font-size:27px;letter-spacing:-1px;margin:5px 0 20px}.notification{padding:16px;border-radius:19px;background:#fff;border:1px solid #dfe5df;margin:10px 0}.notification b{display:block;font-size:13px}.notification p{font-size:12px;color:#718078;margin:5px 0 0}.app-screen{position:absolute;z-index:12;inset:0;background:#f6f7f3;transform:translateY(105%);transition:transform .32s;display:flex;flex-direction:column;padding:58px 22px 26px;overflow:auto}
 .app-screen.open{transform:none}.appbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:25px}.appbar h2{font-size:20px;margin:0}.back{background:#e8ece6;border-radius:50%;width:40px;height:40px;font-size:20px}.app-content{flex:1}.app-content h3{font-size:30px;letter-spacing:-1px;margin:8px 0}.muted{color:#738078;font-size:13px;line-height:1.5}.action{padding:13px 16px;border-radius:15px;background:#597b68;color:white;font-weight:650;margin-top:12px}.soft{background:#e8eee8;color:#405548}.entry{padding:15px;border-radius:17px;background:#fff;border:1px solid #e4e8e2;margin:9px 0}.entry b{display:block}.entry small{color:#77837b}.field{width:100%;padding:14px;border:1px solid #d9e0d9;border-radius:13px;background:white;font:inherit;margin:7px 0}
 #photoInput,#fileInput{display:none}.camera-box{background:#17201d;border-radius:24px;min-height:260px;display:grid;place-items:center;color:#fff;overflow:hidden}.camera-box video{width:100%;height:100%;object-fit:cover}.toast{position:absolute;z-index:40;bottom:32px;left:50%;transform:translateX(-50%);background:#26382e;color:#fff;border-radius:20px;padding:11px 16px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}.toast.show{opacity:1}
 @media(min-width:700px){#device{max-width:430px;height:min(900px,100dvh);margin:auto;border-radius:38px;box-shadow:0 25px 90px #18271d35}.app-screen,.panel{border-radius:38px}body{background:#dce5df;display:grid;place-items:center}}
@@ -66,14 +66,18 @@
   <div class="widget"><div class="widget-row"><div><div class="eyebrow">TU DÍA EN EDEN</div><div class="weather" id="homeDate">7 DIC</div><p>Un buen día para crear algo grande.</p></div><div style="font-size:34px">✧</div></div></div>
   <div class="section-label">TUS APLICACIONES</div>
   <div class="apps">
+   <a class="app" href="https://wa.me/" aria-label="Abrir WhatsApp"><span class="app-icon" style="background:linear-gradient(145deg,#35d17b,#07964c)">◉</span>WhatsApp</a>
+   <a class="app" href="https://www.instagram.com/" aria-label="Abrir Instagram"><span class="app-icon" style="background:linear-gradient(145deg,#f9ce34,#ee2a7b,#6228d7)">◎</span>Instagram</a>
+   <a class="app" href="https://www.google.com/" aria-label="Abrir Google"><span class="app-icon" style="background:#fff;color:#4285f4">G</span>Google</a>
+   <a class="app" href="https://www.youtube.com/" aria-label="Abrir YouTube"><span class="app-icon" style="background:#f00">▶</span>YouTube</a>
+   <a class="app" href="https://mail.google.com/" aria-label="Abrir Gmail"><span class="app-icon" style="background:#fff;color:#d64b40">✉</span>Gmail</a>
+   <a class="app" href="https://maps.google.com/" aria-label="Abrir Google Maps"><span class="app-icon" style="background:#fff;color:#39966b">⌖</span>Maps</a>
+   <a class="app" href="https://www.google.com/chrome/" aria-label="Abrir Chrome"><span class="app-icon" style="background:conic-gradient(#e94235 0 33%,#fbbc05 33% 60%,#34a853 60% 78%,#4285f4 78%)">●</span>Chrome</a>
    <button class="app" data-app="phone"><span class="app-icon i-phone">☎</span>Teléfono</button>
-   <button class="app" data-app="messages"><span class="app-icon i-messages">●</span>Mensajes</button>
    <button class="app" data-app="camera"><span class="app-icon i-camera">◉</span>Cámara</button>
    <button class="app" data-app="photos"><span class="app-icon i-photos">✿</span>Fotos</button>
    <button class="app" data-app="calendar"><span class="app-icon i-calendar">▦</span>Calendario</button>
-   <button class="app" data-app="clock"><span class="app-icon i-clock">◷</span>Reloj</button>
    <button class="app" data-app="settings"><span class="app-icon i-settings">⚙</span>Ajustes</button>
-   <button class="app" data-app="files"><span class="app-icon i-files">▤</span>Archivos</button>
    <button class="app" data-app="airtrad"><span class="app-icon i-airtrad">⇄</span>AirTrad</button>
    <button class="app" data-app="ibi"><span class="app-icon i-ibi">✧</span>Ibi</button>
    <a class="app" href="e-taber.html" style="text-decoration:none"><span class="app-icon i-store">E</span>e-Taber</a>
@@ -96,6 +100,7 @@
   <div class="entry"><b>Volumen</b><input class="brightness" id="volume" type="range" min="0" max="100" value="65"></div>
   <p class="muted">Estos controles cambian el estado visual del prototipo. No modifican la radio ni el volumen físico del teléfono.</p>
  </section>
+ <section class="notifications" id="notifications"><div class="panel-head"><div><div class="muted">EDEN · AVISOS</div><h2>Notificaciones</h2></div><button class="back" id="closeNotifications">×</button></div><div class="notification"><b>✧　Eden</b><p>Tu G-Phone está listo para personalizarse.</p></div><div class="notification"><b>Bienvenido a G-Phone</b><p>Aquí aparecerán las notificaciones de tus aplicaciones cuando exista integración nativa.</p></div><p class="muted">Las notificaciones de WhatsApp, Instagram y otras aplicaciones requieren permisos e integración Android; esta vista es la estructura visual.</p></section>
  <section class="app-screen" id="appScreen"><div class="appbar"><button class="back" id="appBack">‹</button><h2 id="appTitle">Aplicación</h2><span style="width:40px"></span></div><div class="app-content" id="appContent"></div></section>
  <input id="photoInput" type="file" accept="image/*" multiple><input id="fileInput" type="file" multiple>
  <div class="toast" id="toast"></div>
@@ -107,6 +112,18 @@ function updateTime(){const d=new Date();const time=d.toLocaleTimeString('es-ES'
 updateTime();setInterval(updateTime,15000);
 $('#unlock').addEventListener('click',()=>{$('#lock').classList.add('hidden');$('#home').classList.add('visible')});
 $('#panelBtn').addEventListener('click',()=>$('#panel').classList.add('open'));$('#closePanel').addEventListener('click',()=>$('#panel').classList.remove('open'));
+$('#closeNotifications').addEventListener('click',()=>$('#notifications').classList.remove('open'));
+let gestureStart=null;
+const device=$('#device');
+device.addEventListener('pointerdown',e=>{gestureStart={x:e.clientX,y:e.clientY,id:e.pointerId};},{passive:true});
+device.addEventListener('pointerup',e=>{
+ if(!gestureStart||gestureStart.id!==e.pointerId)return;
+ const dx=e.clientX-gestureStart.x,dy=e.clientY-gestureStart.y,start=gestureStart;gestureStart=null;
+ if(Math.abs(dx)<35&&Math.abs(dy)<35)return;
+ if(start.y<75&&dy>65&&Math.abs(dy)>Math.abs(dx)){ $('#panel').classList.add('open');$('#notifications').classList.remove('open');return; }
+ if(start.x<32&&dx>65&&Math.abs(dx)>Math.abs(dy)){ $('#notifications').classList.add('open');$('#panel').classList.remove('open');return; }
+ if(dy < -75 && start.y>device.clientHeight-85){if($('#panel').classList.contains('open'))$('#panel').classList.remove('open');else if($('#notifications').classList.contains('open'))$('#notifications').classList.remove('open');else if($('#appScreen').classList.contains('open'))closeApp();else toast('Ya estás en el escritorio');}
+},{passive:true});
 document.querySelectorAll('[data-toggle]').forEach(b=>b.addEventListener('click',()=>{b.classList.toggle('on');toast(b.dataset.toggle+' · '+(b.classList.contains('on')?'activado':'desactivado'))}));
 $('#brightness').addEventListener('input',e=>$('#device').style.filter='brightness('+Number(e.target.value)/100+')');
 $('#volume').addEventListener('input',e=>toast('Volumen visual: '+e.target.value+'%'));
