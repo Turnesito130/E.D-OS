@@ -148,3 +148,12 @@ Este control reduce el riesgo de adivinar el código de emparejamiento, pero no 
 - Las cuentas inexistentes o suspendidas realizan también una verificación scrypt contra un hash ficticio aleatorio generado al arrancar el backend.
 - Esto reduce la diferencia temporal entre un correo inexistente y una contraseña incorrecta, evitando una vía sencilla de enumeración de cuentas por tiempo de respuesta.
 - No sustituye límites distribuidos, MFA/passkeys ni una auditoría de seguridad independiente.
+
+
+## Registro del primer dispositivo
+
+- El alta del primer dispositivo se ejecuta en una transacción que bloquea la fila de la cuenta (`SELECT ... FOR UPDATE`).
+- Esto serializa intentos concurrentes y evita que dos sesiones sin dispositivo creen dos dispositivos iniciales a la vez.
+- La creación del dispositivo, la vinculación de la sesión y el evento de auditoría se confirman juntos.
+- Si la sesión ya está vinculada o ya existe un dispositivo activo, la operación se rechaza; los dispositivos adicionales siguen usando el emparejamiento aprobado.
+- La política se cubre con pruebas unitarias y el endpoint se valida con la suite backend de CI.
