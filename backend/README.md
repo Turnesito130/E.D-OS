@@ -184,3 +184,8 @@ La descarga ahora admite paginación por cursor para cuentas con más de una pá
 ## Seguridad de códigos de emparejamiento
 
 Las solicitudes de emparejamiento admiten como máximo cinco códigos de aprobación incorrectos. Al alcanzar el límite, la solicitud queda rechazada y debe crearse otra. Para bases ya existentes, ejecutar la migración `migrations/002_pairing_attempt_limits.sql` antes de desplegar esta versión.
+
+
+## Resistencia a la enumeración de cuentas
+
+El backend genera un hash scrypt ficticio aleatorio al arrancar y lo verifica cuando el correo no corresponde a una cuenta activa. Así se reduce la diferencia temporal entre un correo inexistente y una contraseña incorrecta. Esto es una mitigación parcial, no una garantía de tiempo constante ni un sustituto de rate limiting distribuido o MFA.
