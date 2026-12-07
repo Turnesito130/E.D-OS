@@ -165,3 +165,13 @@ Este control reduce el riesgo de adivinar el código de emparejamiento, pero no 
 - La creación del dispositivo, la vinculación de la sesión y el evento de auditoría se confirman juntos.
 - Si la sesión ya está vinculada o ya existe un dispositivo activo, la operación se rechaza; los dispositivos adicionales siguen usando el emparejamiento aprobado.
 - La política se cubre con pruebas unitarias y el endpoint se valida con la suite backend de CI.
+
+
+## Gestión de sesiones y respuesta ante accesos desconocidos
+
+- `GET /v1/security/sessions` devuelve las sesiones activas y, cuando existe, el nombre y la plataforma del dispositivo asociado. No devuelve tokens.
+- `POST /v1/security/sessions/revoke-others` revoca en una transacción todas las sesiones activas de la cuenta salvo la sesión autenticada que solicita la operación. Registra el evento y devuelve el número de sesiones cerradas.
+- La interfaz muestra el dispositivo asociado a cada sesión y ofrece «Cerrar las demás sesiones» con confirmación explícita.
+- La prueba de integración verifica que la sesión actual permanece activa, que las otras se revocan y que los tokens revocados dejan de autenticar.
+
+Este control mejora la respuesta ante un acceso desconocido, pero no sustituye la verificación de correo, passkeys/WebAuthn ni una revisión de seguridad independiente.
