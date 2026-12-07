@@ -38,7 +38,7 @@
 
   const frame = (name, src) => '<iframe class="app-frame" title="' + name + '" src="' + src + '"></iframe>';
   const definitions = {
-    'Google': '<p class="window-note">Busca directamente en Google. Los resultados son los reales y se abrirán en una pestaña del navegador del ordenador.</p><form data-google-search class="freedom-form"><label>Buscar en Google</label><input name="query" type="search" required maxlength="2048" autocomplete="off" placeholder="¿Qué quieres buscar?"><button type="submit">Buscar en Google ↗</button></form><div class="freedom-shortcuts"><span class="window-note">Servicios de Google</span><button type="button" data-google-url="https://www.google.com/">Google</button><button type="button" data-google-url="https://maps.google.com/">Maps</button><button type="button" data-google-url="https://www.youtube.com/">YouTube</button><button type="button" data-google-url="https://drive.google.com/">Drive</button><button type="button" data-google-url="https://mail.google.com/">Gmail</button></div><p class="window-note" data-google-status aria-live="polite">Google está listo para buscar.</p>',
+    'Google': '<div class="google-home"><div class="google-brand" aria-label="Google">Google</div><p class="window-note">Busca en Internet o escribe una dirección para abrir una página web real.</p><form data-google-search class="freedom-form"><label>Buscar en Google</label><input name="query" type="search" required maxlength="2048" autocomplete="off" placeholder="Busca en Google…"><button type="submit">Buscar en Google ↗</button></form><form data-google-address class="freedom-form"><label>Dirección web</label><input name="address" type="text" required maxlength="2048" autocomplete="url" placeholder="https://www.ejemplo.com"><button type="submit">Ir a la página ↗</button></form><div class="freedom-shortcuts"><span class="window-note">Servicios de Google · páginas oficiales</span><button type="button" data-google-url="https://www.google.com/">Buscar</button><button type="button" data-google-url="https://myaccount.google.com/">Mi cuenta</button><button type="button" data-google-url="https://mail.google.com/">Gmail</button><button type="button" data-google-url="https://drive.google.com/">Drive</button><button type="button" data-google-url="https://www.youtube.com/">YouTube</button><button type="button" data-google-url="https://maps.google.com/">Maps</button><button type="button" data-google-url="https://calendar.google.com/">Calendar</button><button type="button" data-google-url="https://photos.google.com/">Fotos</button><button type="button" data-google-url="https://docs.google.com/">Documentos</button><button type="button" data-google-url="https://translate.google.com/">Traductor</button></div><div class="google-recent"><strong>Últimas páginas abiertas</strong><div data-google-recent class="window-note">Todavía no has abierto ninguna página.</div></div><p class="window-note" data-google-status aria-live="polite">Google está listo. Inicia sesión en la página oficial de Google para usar tu cuenta.</p></div>',
     'Inicio': '<p class="window-note">Escritorio principal. Abre las aplicaciones desde el dock.</p><p class="window-note">Puedes mantener varias ventanas abiertas, moverlas, minimizarlas y maximizarlas.</p>',
     'Archivos': frame('Archivos', './apps/archivos.html'),
     'Ajustes': frame('Ajustes', './apps/ajustes.html'),
@@ -92,36 +92,90 @@
   }
 
   function bindGoogle(root) {
-    const form = root.querySelector('[data-google-search]');
+    const searchForm = root.querySelector('[data-google-search]');
+    const addressForm = root.querySelector('[data-google-address]');
     const status = root.querySelector('[data-google-status]');
-    if (!form || !status) return;
-    function launch(query) {
-      const value = String(query || '').trim();
-      if (!value) { status.textContent = 'Escribe algo para buscar.'; return; }
-      const destination = 'https://www.google.com/search?q=' + encodeURIComponent(value);
-      const opened = window.open(destination, '_blank');
+    const recent = root.querySelector('[data-google-recent]');
+    if (!searchForm || !addressForm || !status) return;
+    const HISTORY_KEY = 'eden-google-recent-v1';
+    let history = [];
+    try {
+      const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      if (Array.isArray(stored)) history = stored.filter(item => item && typeof item.url === 'string').slice(0, 8);
+    } catch (_) {}
+
+    function renderHistory() {
+      if (!recent) return;
+      recent.replaceChildren();
+      if (!history.length) { recent.textContent = 'Todavía no has abierto ninguna página.'; return; }
+      history.slice(0, 6).forEach(item => {
+        const link = document.createElement('a');
+        link.href = item.url;
+        link.textContent = item.label || item.url;
+        link.target = 'edenInternet';
+        link.rel = 'noopener noreferrer';
+        link.style.cssText = 'display:block;padding:7px 0;border-top:1px solid #eceef1;font-size:12px;overflow-wrap:anywhere';
+        link.addEventListener('click', event => { event.preventDefault(); launch(item.url, item.label || item.url); });
+        recent.append(link);
+      });
+    }
+
+    function remember(url, label) {
+      history = [{ url, label, openedAt: Date.now() }, ...history.filter(item => item.url !== url)].slice(0, 8);
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch (_) {}
+      renderHistory();
+    }
+
+    function openPage(destination, label) {
+      const opened = window.open(destination, 'edenInternet');
       if (opened) {
         try { opened.opener = null; } catch (_) {}
-        status.textContent = 'Abriendo los resultados reales de Google…';
+        status.textContent = 'Abriendo ' + label + ' en una pestaña real del navegador…';
+        remember(destination, label);
       } else {
-        status.replaceChildren(document.createTextNode('El navegador bloqueó la pestaña nueva. '));
+        status.replaceChildren(document.createTextNode('El navegador ha bloqueado la pestaña. '));
         const link = document.createElement('a');
         link.href = destination; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        link.textContent = 'Abrir resultados de Google'; status.append(link);
+        link.textContent = 'Abrir ' + label;
+        status.append(link);
       }
     }
-    form.addEventListener('submit', event => {
+
+    function launch(rawValue, forcedLabel) {
+      const raw = String(rawValue || '').trim();
+      if (!raw) { status.textContent = 'Escribe algo para buscar o una dirección web.'; return; }
+      let destination = '';
+      let label = forcedLabel || raw;
+      const looksLikeUrl = /^(https?:\/\/|www\.)/i.test(raw) || /^[a-z0-9-]+\.[a-z]{2,}([/:?#]|$)/i.test(raw);
+      if (looksLikeUrl) {
+        try {
+          const candidate = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
+          const parsed = new URL(candidate);
+          if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.')) throw new Error('URL no válida');
+          destination = parsed.href;
+          label = parsed.hostname;
+        } catch (_) { status.textContent = 'La dirección no es válida. Usa una dirección http o https.'; return; }
+      } else if (/^https?:\/\//i.test(raw)) {
+        destination = raw;
+      } else {
+        destination = 'https://www.google.com/search?q=' + encodeURIComponent(raw);
+        label = 'Google: ' + raw;
+      }
+      openPage(destination, label);
+    }
+
+    searchForm.addEventListener('submit', event => {
       event.preventDefault();
-      launch(form.querySelector('[name="query"]')?.value);
+      launch(searchForm.querySelector('[name="query"]')?.value);
+    });
+    addressForm.addEventListener('submit', event => {
+      event.preventDefault();
+      launch(addressForm.querySelector('[name="address"]')?.value);
     });
     root.querySelectorAll('[data-google-url]').forEach(button => {
-      button.addEventListener('click', () => {
-        const destination = button.dataset.googleUrl;
-        const opened = window.open(destination, '_blank');
-        if (opened) { try { opened.opener = null; } catch (_) {} status.textContent = 'Abriendo ' + new URL(destination).hostname + '…'; }
-        else { status.textContent = 'El navegador ha bloqueado la pestaña nueva. Prueba a permitir ventanas emergentes para Eden-OS.'; }
-      });
+      button.addEventListener('click', () => launch(button.dataset.googleUrl, button.textContent.trim()));
     });
+    renderHistory();
   }
 
   function bindBrowser(root) {
