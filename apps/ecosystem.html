@@ -109,29 +109,43 @@ function renderPendingSync() {
 }
 async function flushPendingSync() {
   if (!token || !account || !navigator.onLine) { renderPendingSync(); return; }
-  const pending = readPendingSync();
-  for (const [key, item] of Object.entries(pending)) {
+  // Work from a snapshot, but always reconcile against the latest persisted
+  // queue after each request. Never write the stale snapshot back wholesale:
+  // the user may have edited the same key while the request was in flight.
+  const batch = readPendingSync();
+  for (const [key, item] of Object.entries(batch)) {
     if (!item || item.conflict) continue;
     try {
       const {data} = await call('/v1/sync/items/' + encodeURIComponent(key), {
         method:'PUT',
         body:JSON.stringify({expectedVersion:item.expectedVersion,payload:item.payload})
       });
-      EDOSyncQueue.remove(pending,key);
+      const latest = readPendingSync();
+      if (EDOSyncQueue.removeIfUnchanged(latest,key,item)) {
+        if (!writePendingSync(latest)) {
+          status('syncQueueStatus','El servidor guardó el cambio, pero el navegador no pudo actualizar la cola local. Vuelve a sincronizar para reconciliarlo.');
+        }
+      }
       const cache=readSyncCache();
       cache[key]={version:data.item.version,deleted:false,payload:data.item.payload,updatedAt:data.item.updated_at};
-      writeSyncCache(cache);
+      if (!writeSyncCache(cache)) {
+        status('syncQueueStatus','El servidor guardó el cambio, pero no se pudo actualizar la caché local.');
+      }
       if ($('syncKey').value.trim() === key) $('syncVersion').value = data.item.version;
     } catch (error) {
-      item.lastError = error.message;
-      if (error.status === 409) {
-        EDOSyncQueue.markConflict(pending,key,error.data && error.data.currentVersion,error.message);
+      const latest = readPendingSync();
+      const current = latest[key];
+      // Do not attach an old request's conflict/error to a newer edit.
+      if (current && EDOSyncQueue.removeIfUnchanged({[key]:current},key,item)) {
+        current.lastError = error.message;
+        if (error.status === 409) {
+          EDOSyncQueue.markConflict(latest,key,error.data && error.data.currentVersion,error.message);
+        }
+        writePendingSync(latest);
       }
-      pending[key] = item;
       if (error.status === 401 || error.status === 503) break;
     }
   }
-  writePendingSync(pending);
   renderPendingSync();
 }
 async function pullRemoteSync() {
