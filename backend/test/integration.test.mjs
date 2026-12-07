@@ -375,7 +375,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   const sessionsBeforeRevoke = await request("/v1/security/sessions", { token: secondToken });
   assert.equal(sessionsBeforeRevoke.status, 200);
   assert.ok(sessionsBeforeRevoke.data.sessions.some(session =>
-    session.current && session.device_name === "Nuevo móvil"
+    session.current && session.device_name === "Segundo dispositivo"
   ));
   assert.ok(sessionsBeforeRevoke.data.sessions.some(session => !session.current));
   const revokeOthers = await request("/v1/security/sessions/revoke-others", {
