@@ -93,6 +93,7 @@
         !Object.prototype.hasOwnProperty.call(queue, key) ||
         !expected || typeof expected !== 'object') return false;
     const current = queue[key];
+    if (!current || typeof current !== 'object') return false;
     let currentPayload, expectedPayload;
     try {
       currentPayload = JSON.stringify(current.payload);
