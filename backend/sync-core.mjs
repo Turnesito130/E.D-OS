@@ -2,7 +2,7 @@ const MAX_CURSOR_LENGTH = 1024;
 const ITEM_KEY_PATTERN = /^[a-zA-Z0-9._-]{1,100}$/;
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
-export function encodeSyncCursor(item) {
+export function encodeSyncCursor(item, snapshotAt) {
   if (!item || typeof item.item_key !== "string" || !ITEM_KEY_PATTERN.test(item.item_key)) {
     throw new TypeError("Elemento de sincronización no válido.");
   }
@@ -11,7 +11,10 @@ export function encodeSyncCursor(item) {
       !Number.isFinite(Date.parse(timestamp))) {
     throw new TypeError("Fecha de sincronización no válida.");
   }
-  return Buffer.from(JSON.stringify([timestamp, item.item_key]), "utf8").toString("base64url");
+  if (typeof snapshotAt !== "string" || !TIMESTAMP_PATTERN.test(snapshotAt) || !Number.isFinite(Date.parse(snapshotAt))) {
+    throw new TypeError("Fecha de snapshot no válida.");
+  }
+  return Buffer.from(JSON.stringify([timestamp, item.item_key, snapshotAt]), "utf8").toString("base64url");
 }
 
 export function decodeSyncCursor(cursor) {
@@ -25,15 +28,18 @@ export function decodeSyncCursor(cursor) {
   } catch {
     throw new TypeError("Cursor de sincronización no válido.");
   }
-  if (!Array.isArray(decoded) || decoded.length !== 2 ||
+  if (!Array.isArray(decoded) || decoded.length !== 3 ||
       typeof decoded[0] !== "string" || typeof decoded[1] !== "string" ||
-      !ITEM_KEY_PATTERN.test(decoded[1])) {
+      typeof decoded[2] !== "string" || !ITEM_KEY_PATTERN.test(decoded[1])) {
     throw new TypeError("Cursor de sincronización no válido.");
   }
   if (!TIMESTAMP_PATTERN.test(decoded[0]) || !Number.isFinite(Date.parse(decoded[0]))) {
     throw new TypeError("Cursor de sincronización no válido.");
   }
-  return { updatedAt: decoded[0], itemKey: decoded[1] };
+  if (!TIMESTAMP_PATTERN.test(decoded[2]) || !Number.isFinite(Date.parse(decoded[2]))) {
+    throw new TypeError("Snapshot de sincronización no válido.");
+  }
+  return { updatedAt: decoded[0], itemKey: decoded[1], snapshotAt: decoded[2] };
 }
 
 export function parseSyncLimit(raw) {
