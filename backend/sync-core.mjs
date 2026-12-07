@@ -1,15 +1,19 @@
 const MAX_CURSOR_LENGTH = 1024;
 const ITEM_KEY_PATTERN = /^[a-zA-Z0-9._-]{1,100}$/;
+const TIMESTAMP_PATTERN = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$/;
 
 export function encodeSyncCursor(item) {
   if (!item || typeof item.item_key !== "string" || !ITEM_KEY_PATTERN.test(item.item_key)) {
     throw new TypeError("Elemento de sincronización no válido.");
   }
-  const timestamp = new Date(item.updated_at);
-  if (!Number.isFinite(timestamp.getTime())) {
+  const timestamp = item.updated_at instanceof Date
+    ? item.updated_at.toISOString().replace(/\\.\\d{3}Z$/, ".000000Z")
+    : item.updated_at;
+  if (typeof timestamp !== "string" || !TIMESTAMP_PATTERN.test(timestamp) ||
+      !Number.isFinite(Date.parse(timestamp))) {
     throw new TypeError("Fecha de sincronización no válida.");
   }
-  return Buffer.from(JSON.stringify([timestamp.toISOString(), item.item_key]), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify([timestamp, item.item_key]), "utf8").toString("base64url");
 }
 
 export function decodeSyncCursor(cursor) {
@@ -28,11 +32,10 @@ export function decodeSyncCursor(cursor) {
       !ITEM_KEY_PATTERN.test(decoded[1])) {
     throw new TypeError("Cursor de sincronización no válido.");
   }
-  const timestamp = new Date(decoded[0]);
-  if (!Number.isFinite(timestamp.getTime()) || timestamp.toISOString() !== decoded[0]) {
+  if (!TIMESTAMP_PATTERN.test(decoded[0]) || !Number.isFinite(Date.parse(decoded[0]))) {
     throw new TypeError("Cursor de sincronización no válido.");
   }
-  return { updatedAt: timestamp.toISOString(), itemKey: decoded[1] };
+  return { updatedAt: decoded[0], itemKey: decoded[1] };
 }
 
 export function parseSyncLimit(raw) {
