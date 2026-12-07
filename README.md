@@ -27,6 +27,14 @@ La última ejecución completa confirmada del kernel pasó en `arquitectura/0.1`
 - Instrucciones y rutas disponibles: [backend/README.md](backend/README.md).
 - **No está desplegado como servicio público para usuarios ni verificado entre dispositivos físicos.** El workflow de backend incluye pruebas de integración con PostgreSQL y almacenamiento S3 simulado; no usar con datos personales reales. Faltan verificación y recuperación de cuenta, MFA/passkeys, cifrado de extremo a extremo y revisión de seguridad independiente.
 
+## Entorno de escritorio nativo para Windows (experimental)
+
+- Proyecto: [desktop-host](desktop-host/README.md).
+- Añade una aplicación Windows que aloja el escritorio Eden y una superficie web real dentro de la ventana Google.
+- Utiliza Microsoft Edge WebView2; no es un navegador nuevo creado por Eden, sino un motor web integrado en la aplicación.
+- El workflow `.github/workflows/windows-host.yml` compila Windows x64 y publica un ZIP como artefacto de GitHub Actions.
+- Esta primera integración está pendiente de compilación automatizada y prueba manual en un equipo Windows. Algunos servicios pueden restringir la autenticación en navegadores integrados.
+
 ## Desarrollo
 
 Rama de trabajo: `arquitectura/0.1`. Mantener `main` sin cambios durante esta etapa.
