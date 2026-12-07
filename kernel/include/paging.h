@@ -13,6 +13,7 @@
 #define EDOS_PAGE_ADDRESS_MASK 0x000ffffffffff000ULL
 
 typedef ed_u64 (*edos_paging_alloc_fn)(void *opaque);
+typedef int (*edos_paging_free_fn)(ed_u64 physical, void *opaque);
 typedef ed_u64 *(*edos_paging_phys_to_virt_fn)(ed_u64 physical, void *opaque);
 
 typedef struct {
@@ -43,4 +44,7 @@ int edos_paging_translate(const edos_paging_space_t *space,
                           ed_u64 *flags_out);
 int edos_paging_copy_from_user(const edos_paging_space_t *space,
                                void *destination, ed_u64 source, ed_u64 length);
+/* Frees only private page-table pages and the user root; mapped leaf frames remain caller-owned. */
+int edos_paging_release_user_tables(edos_paging_space_t *space,
+                                    edos_paging_free_fn free_page, void *opaque);
 #endif
