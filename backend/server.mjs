@@ -15,6 +15,9 @@ const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8787);
 const DATABASE_URL = process.env.DATABASE_URL;
 const TOKEN_TTL_HOURS = 12;
+// A random dummy scrypt hash makes unknown/inactive-account login attempts
+// pay the same password-verification cost as an incorrect password.
+const DUMMY_PASSWORD_HASH = await hashPassword(randomBytes(32).toString("base64url"));
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
 const GOOGLE_REDIRECT_URI = process.env.GOOGLE_OAUTH_REDIRECT_URI;
@@ -444,7 +447,12 @@ const server = createServer(async (req, res) => {
             [email]
           );
           account = result.rows[0];
-          if (!account || account.status !== "active" || !(await verifyPassword(password, account.password_hash))) {
+          if (!account || account.status !== "active") {
+            await verifyPassword(password, DUMMY_PASSWORD_HASH);
+            await client.query("ROLLBACK");
+            return send(res, 401, { error: "Correo o contraseña incorrectos." });
+          }
+          if (!(await verifyPassword(password, account.password_hash))) {
             await client.query("ROLLBACK");
             return send(res, 401, { error: "Correo o contraseña incorrectos." });
           }
