@@ -938,27 +938,36 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/v1/sync/items") {
       let limit;
       let cursor;
+      let snapshotAt;
       try {
         limit = parseSyncLimit(url.searchParams.get("limit"));
         const rawCursor = url.searchParams.get("cursor");
         cursor = rawCursor === null ? null : decodeSyncCursor(rawCursor);
+        snapshotAt = cursor?.snapshotAt ?? null;
       } catch (error) {
         return send(res, 400, { error: error.message });
+      }
+      if (!snapshotAt) {
+        const snapshot = await pool.query(
+          "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS.US\\"Z\\"') AS snapshot_at"
+        );
+        snapshotAt = snapshot.rows[0].snapshot_at;
       }
       const result = await pool.query(
         `SELECT item_key, payload, version, deleted,
                  to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
            FROM sync_items
           WHERE account_id = $1
-            AND ($2::timestamptz IS NULL OR (updated_at, item_key) < ($2::timestamptz, $3::text))
+            AND updated_at <= $2::timestamptz
+            AND ($3::timestamptz IS NULL OR (updated_at, item_key) < ($3::timestamptz, $4::text))
           ORDER BY updated_at DESC, item_key DESC
-          LIMIT $4`,
-        [account.id, cursor?.updatedAt ?? null, cursor?.itemKey ?? null, limit + 1]
+          LIMIT $5`,
+        [account.id, snapshotAt, cursor?.updatedAt ?? null, cursor?.itemKey ?? null, limit + 1]
       );
       const hasMore = result.rows.length > limit;
       const items = hasMore ? result.rows.slice(0, limit) : result.rows;
-      const nextCursor = hasMore && items.length ? encodeSyncCursor(items[items.length - 1]) : null;
-      return send(res, 200, { items, nextCursor, hasMore });
+      const nextCursor = hasMore && items.length ? encodeSyncCursor(items[items.length - 1], snapshotAt) : null;
+      return send(res, 200, { items, nextCursor, hasMore, snapshotAt });
     }
 
     const syncMatch = url.pathname.match(/^\/v1\/sync\/items\/([a-zA-Z0-9._-]{1,100})$/);
