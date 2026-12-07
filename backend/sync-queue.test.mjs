@@ -50,7 +50,7 @@ test("sync queue preserves a newer edit made while an older request is in flight
 test("sync queue does not confuse a same-payload edit with an older timestamp/version", () => {
   const queueApi = loadQueue();
   const queue = Object.create(null);
-  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 4, 100), true);
+  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 4, 100).ok, true);
   const inFlight = { ...queue.preferences };
   assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 5, 200).ok, true);
   assert.equal(queueApi.removeIfUnchanged(queue, "preferences", inFlight), false);
