@@ -62,6 +62,46 @@ body{background:radial-gradient(ellipse at 12% 8%,#e9e5dc 0,transparent 38%),rad
 .view.active{animation:eden-enter .42s cubic-bezier(.2,.75,.25,1) both}
 @keyframes eden-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:700px){body{background:#f5f3ee}.phone{border:0;border-radius:0}.screen{border-radius:0}}
+
+/* Eden signature wallpaper: vivid pink, electric blue, violet and orange */
+.screen{
+ background:
+  radial-gradient(ellipse 72% 48% at 2% 5%,rgba(255,45,174,.88) 0%,rgba(255,45,174,.40) 34%,transparent 72%),
+  radial-gradient(ellipse 68% 55% at 100% 12%,rgba(0,177,255,.92) 0%,rgba(0,177,255,.40) 38%,transparent 72%),
+  radial-gradient(ellipse 78% 55% at 12% 100%,rgba(111,65,255,.92) 0%,rgba(111,65,255,.42) 40%,transparent 74%),
+  radial-gradient(ellipse 66% 52% at 100% 100%,rgba(255,132,42,.94) 0%,rgba(255,132,42,.40) 38%,transparent 72%),
+  linear-gradient(145deg,#f8e9f2 0%,#e8f4fa 46%,#f6e8ed 100%);
+}
+.screen:before{
+ background:
+  radial-gradient(ellipse at 48% 34%,rgba(255,255,255,.54),transparent 47%),
+  linear-gradient(125deg,rgba(255,255,255,.24),transparent 48%,rgba(255,255,255,.12));
+ pointer-events:none;
+}
+.screen:after{
+ content:"";position:absolute;inset:-8%;z-index:0;pointer-events:none;
+ background:
+  radial-gradient(ellipse at 52% 48%,rgba(255,255,255,.18),transparent 42%),
+  linear-gradient(115deg,transparent 25%,rgba(255,255,255,.13) 49%,transparent 70%);
+ filter:blur(16px);opacity:.85;
+}
+.view{z-index:1}
+.welcome{
+ background:
+  radial-gradient(ellipse at 50% 20%,rgba(255,255,255,.26),transparent 58%),
+  linear-gradient(160deg,rgba(255,255,255,.12),rgba(255,255,255,.02));
+}
+.welcome h2{color:#292e2a;text-shadow:0 2px 18px rgba(255,255,255,.55)}
+.welcome p{color:#424d4b;text-shadow:0 1px 12px rgba(255,255,255,.65)}
+.welcome .eyebrow,.welcome-footnote{color:#4d5a58;text-shadow:0 1px 10px rgba(255,255,255,.65)}
+.welcome-mark{filter:drop-shadow(0 5px 18px rgba(255,255,255,.38))}
+.home{background:linear-gradient(160deg,rgba(255,255,255,.68),rgba(248,248,243,.74))}
+.view:not(.welcome):not(.home):not(.camera):not(.switcher){
+ background:linear-gradient(160deg,rgba(255,255,255,.56),rgba(248,248,243,.70));
+ backdrop-filter:blur(24px);
+}
+.location-card{background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(246,247,241,.76))}
+.widget,.choice{backdrop-filter:blur(18px)}
 </style></head>
 <body><main class="stage"><aside class="intro"><h1>Eden <span style="font-weight:400;color:#9b927f">/</span> G-Phone</h1><p>Una experiencia móvil serena, cuidada hasta el último detalle.</p><p class="tiny">Prototipo interactivo. Las funciones de red, cuentas, llamadas y transferencia siguen siendo demostraciones visuales.</p><span class="pill">EDEN · MOBILE EXPERIENCE</span></aside>
 <div class="phone" id="phone"><div class="screen" id="screen">
