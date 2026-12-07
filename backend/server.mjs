@@ -37,6 +37,7 @@ const CLOUD_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const CLOUD_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
 const CLOUD_UPLOAD_TTL_MINUTES = 60;
 let cleanupRunning = false;
+let resetThrottleCleanupAt = 0;
 const cloudConfig = {
   endpoint: process.env.S3_ENDPOINT,
   bucket: process.env.S3_BUCKET,
@@ -349,7 +350,7 @@ const server = createServer(async (req, res) => {
     // Password recovery is enabled only when the server has a transactional
     // email provider configured. The API never reveals whether an email exists.
     if (req.method === "POST" && url.pathname === "/v1/auth/password-reset/request") {
-      if (!rateLimit(req, res)) return;
+      if (!rateLimit(req, res, authRateLimiter) || !rateLimit(req, res)) return;
       if (!RESEND_API_KEY || !EDEN_ID_FROM_EMAIL || !EDEN_ID_PUBLIC_URL ||
           !/^https:\/\//i.test(EDEN_ID_PUBLIC_URL)) {
         return send(res, 503, { error: "La recuperación todavía no está habilitada: falta configurar el correo seguro del servidor." });
@@ -357,6 +358,26 @@ const server = createServer(async (req, res) => {
       const body = await readJson(req);
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       if (!validEmail(email)) return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
+
+      // Shared PostgreSQL cooldown prevents recovery-email flooding across API instances.
+      // Only a digest of the normalized email is retained.
+      const throttle = await pool.query(
+        `INSERT INTO eden_password_reset_throttles (email_hash, last_requested_at)
+         VALUES ($1, now())
+         ON CONFLICT (email_hash) DO UPDATE
+           SET last_requested_at = EXCLUDED.last_requested_at
+         WHERE eden_password_reset_throttles.last_requested_at <= now() - interval '60 seconds'
+         RETURNING email_hash`,
+        [sha256(email)]
+      );
+      if (!throttle.rowCount) {
+        return send(res, 202, { message: "Si la cuenta existe, recibirás instrucciones de recuperación." });
+      }
+      if (Date.now() - resetThrottleCleanupAt > 60 * 60_000) {
+        resetThrottleCleanupAt = Date.now();
+        await pool.query("DELETE FROM eden_password_reset_throttles WHERE last_requested_at < now() - interval '30 days'");
+      }
+
       const found = await pool.query("SELECT id FROM accounts WHERE lower(email)=lower($1) AND status='active'", [email]);
       if (found.rowCount) {
         const resetToken = randomOpaque(32);
@@ -365,7 +386,8 @@ const server = createServer(async (req, res) => {
           [sha256(resetToken), found.rows[0].id]
         );
         const resetUrl = new URL(EDEN_ID_PUBLIC_URL.replace(/\/+$/, "") + "/apps/reset-password.html");
-        resetUrl.searchParams.set("token", resetToken);
+        // URL fragments are not sent in HTTP requests or Referer headers.
+        resetUrl.hash = new URLSearchParams({ token: resetToken }).toString();
         const mail = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { authorization: "Bearer " + RESEND_API_KEY, "content-type": "application/json" },
@@ -385,11 +407,20 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/auth/password-reset/complete") {
-      if (!rateLimit(req, res)) return;
+      if (!rateLimit(req, res, authRateLimiter) || !rateLimit(req, res)) return;
       const body = await readJson(req);
       if (typeof body.token !== "string" || body.token.length < 40 || body.token.length > 100 ||
           typeof body.password !== "string" || body.password.length < 12 || body.password.length > 200) {
         return send(res, 400, { error: "Enlace o contraseña no válidos. Usa una contraseña de 12 a 200 caracteres." });
+      }
+      const tokenHash = sha256(body.token);
+      // Reject invalid tokens before spending CPU on scrypt; recheck under lock below.
+      const candidate = await pool.query(
+        "SELECT 1 FROM eden_password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now()",
+        [tokenHash]
+      );
+      if (!candidate.rowCount) {
+        return send(res, 410, { error: "El enlace ha caducado o ya se ha utilizado." });
       }
       const passwordHash = await hashPassword(body.password);
       const client = await pool.connect();
@@ -397,7 +428,7 @@ const server = createServer(async (req, res) => {
         await client.query("BEGIN");
         const reset = await client.query(
           "SELECT account_id FROM eden_password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE",
-          [sha256(body.token)]
+          [tokenHash]
         );
         if (!reset.rowCount) {
           await client.query("ROLLBACK");
@@ -405,7 +436,7 @@ const server = createServer(async (req, res) => {
         }
         const accountId = reset.rows[0].account_id;
         await client.query("UPDATE accounts SET password_hash=$2 WHERE id=$1", [accountId, passwordHash]);
-        await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [sha256(body.token)]);
+        await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE token_hash=$1", [tokenHash]);
         await client.query("UPDATE eden_password_reset_tokens SET consumed_at=now() WHERE account_id=$1 AND consumed_at IS NULL", [accountId]);
         await client.query("UPDATE sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL", [accountId]);
         await auditSecurityEvent(client, accountId, "auth.password.reset", req);
