@@ -21,6 +21,7 @@ void edos_scheduler_init(edos_scheduler_t *s) {
         s->tasks[i].context_ready = 0;
         s->tasks[i].interrupt_frame = (void *)0;
         s->tasks[i].interrupt_context_ready = 0;
+        s->tasks[i].exit_requested = 0;
     }
     s->next_id = 1;
     s->cursor = 0;
@@ -43,6 +44,7 @@ ed_u64 edos_task_create(edos_scheduler_t *s, void (*entry)(void), void *stack) {
             t->context_ready = 0;
             t->interrupt_frame = (void *)0;
             t->interrupt_context_ready = 0;
+            t->exit_requested = 0;
             t->state = EDOS_TASK_READY;
             return id;
         }
@@ -55,6 +57,7 @@ int edos_task_set_state(edos_scheduler_t *s, ed_u64 id, edos_task_state_t state)
         state < EDOS_TASK_READY || state > EDOS_TASK_EXITED) return 0;
     edos_task_t *task = find_task(s, id);
     if (!task) return 0;
+    if (s->current_id == id && state != EDOS_TASK_RUNNING) return 0;
     if (state == EDOS_TASK_RUNNING) {
         for (unsigned int i = 0; i < EDOS_SCHEDULER_MAX_TASKS; ++i)
             if (s->tasks[i].id != id && s->tasks[i].state == EDOS_TASK_RUNNING)
@@ -67,6 +70,19 @@ int edos_task_set_state(edos_scheduler_t *s, ed_u64 id, edos_task_state_t state)
     return 1;
 }
 
+
+/*
+ * A running task requests exit, but becomes EXITED only after a timer interrupt
+ * saves its frame and switches to another task. With no runnable peer it stays
+ * current and cannot be reaped.
+ */
+int edos_task_request_exit(edos_scheduler_t *s, ed_u64 id) {
+    if (!s || !s->initialized || !id || s->current_id != id) return 0;
+    edos_task_t *task = find_task(s, id);
+    if (!task || task->state != EDOS_TASK_RUNNING || task->exit_requested) return 0;
+    task->exit_requested = 1;
+    return 1;
+}
 
 /*
  * Reaping is deliberately separate from exit: the scheduler owns task metadata,
@@ -93,6 +109,7 @@ int edos_task_reap(edos_scheduler_t *s, ed_u64 id) {
     task->context_ready = 0;
     task->interrupt_frame = (void *)0;
     task->interrupt_context_ready = 0;
+    task->exit_requested = 0;
     return 1;
 }
 
@@ -136,6 +153,8 @@ int edos_scheduler_validate(const edos_scheduler_t *s) {
         }
         if (!t->id || !t->entry || (t->context_ready != 0 && t->context_ready != 1) ||
             (t->interrupt_context_ready != 0 && t->interrupt_context_ready != 1) ||
+            (t->exit_requested != 0 && t->exit_requested != 1) ||
+            (t->exit_requested && t->state != EDOS_TASK_RUNNING) ||
             (t->interrupt_context_ready && !t->interrupt_frame)) return 0;
         for (unsigned int j = i + 1; j < EDOS_SCHEDULER_MAX_TASKS; ++j)
             if (s->tasks[j].state != EDOS_TASK_UNUSED &&
@@ -203,7 +222,7 @@ void *edos_scheduler_timer_switch(void *interrupt_frame) {
     if (!current || !current->interrupt_context_ready) return interrupt_frame;
 
     current->interrupt_frame = interrupt_frame;
-    current->state = EDOS_TASK_READY;
+    current->state = current->exit_requested ? EDOS_TASK_EXITED : EDOS_TASK_READY;
     edos_task_t *next = (edos_task_t *)0;
     for (unsigned int n = 0; n < EDOS_SCHEDULER_MAX_TASKS; ++n) {
         unsigned int i = (unsigned int)((s->cursor + n) % EDOS_SCHEDULER_MAX_TASKS);
@@ -216,6 +235,7 @@ void *edos_scheduler_timer_switch(void *interrupt_frame) {
         }
     }
     if (!next) {
+        /* No idle context exists yet: defer exit and keep this task alive safely. */
         current->state = EDOS_TASK_RUNNING;
         s->current_id = current->id;
         return interrupt_frame;
