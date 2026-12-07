@@ -204,3 +204,9 @@ El backend genera un hash scrypt ficticio aleatorio al arrancar y lo verifica cu
 ## Registro del primer dispositivo
 
 El endpoint de inicialización bloquea la fila de la cuenta dentro de una transacción antes de comprobar si existe un dispositivo activo. La inserción, la vinculación de la sesión y el evento de auditoría se confirman juntos. Esto evita carreras entre dos altas simultáneas. Si la cuenta ya tiene un dispositivo activo, debe utilizarse el flujo de emparejamiento aprobado.
+
+### Sesiones Eden ID
+
+- `GET /v1/security/sessions`: lista sesiones activas, con datos del dispositivo asociado cuando está vinculado; nunca devuelve credenciales.
+- `POST /v1/security/sessions/revoke-others`: cierra de forma atómica todas las sesiones de la cuenta excepto la sesión autenticada que ejecuta la acción.
+- La interfaz de Eden ID incluye un control de confirmación para cerrar las demás sesiones.
