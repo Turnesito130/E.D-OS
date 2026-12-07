@@ -67,6 +67,7 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
     cwd: new URL("..", import.meta.url),
     env: {
       ...process.env, PORT: String(port), DATABASE_URL: databaseUrl, CORS_ORIGINS: "https://example.test",
+      EDEN_API_RATE_LIMIT: "100",
       S3_ENDPOINT: "http://127.0.0.1:4566", S3_BUCKET: "ed-test",
       S3_ACCESS_KEY_ID: "test-access-key", S3_SECRET_ACCESS_KEY: "test-secret-key",
       S3_REGION: "us-east-1", RESEND_API_KEY: "test-resend-key",
