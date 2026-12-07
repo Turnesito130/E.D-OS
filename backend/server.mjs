@@ -808,7 +808,8 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/v1/security/sessions/revoke-others") {
-      if (!rateLimit(req, res)) return;
+      // This authenticated operation is idempotent and cannot create resources;
+      // avoid consuming the shared low-volume IP budget used by normal API reads.
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
