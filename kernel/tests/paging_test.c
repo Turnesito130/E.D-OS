@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "paging.h"
 
 #define TEST_PAGES 32U
@@ -50,7 +51,24 @@ int main(void) {
                               EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
     assert(edos_paging_translate(&user_space, user_va, &translated, &flags));
     assert(translated == 0xb000 && (flags & EDOS_PAGE_USER));
+    const char user_message[] = "user-copy-cross-page";
+    for (unsigned int i = 0; i < sizeof(user_message) - 1U; ++i) {
+        unsigned int absolute = 4090U + i;
+        unsigned int page_index = absolute / 4096U;
+        unsigned int page_offset = absolute % 4096U;
+        pages[11U + page_index][page_offset] = (ed_u64)(unsigned char)user_message[i];
+    }
+    assert(edos_paging_map_4k(&user_space, user_va + 4096ULL, 0xc000,
+                              EDOS_PAGE_PRESENT | EDOS_PAGE_USER));
+    char copied_message[sizeof(user_message)] = {0};
+    assert(edos_paging_copy_from_user(&user_space, copied_message,
+                                      user_va + 4090ULL, sizeof(user_message) - 1U));
+    assert(memcmp(copied_message, user_message, sizeof(user_message) - 1U) == 0);
+    assert(!edos_paging_copy_from_user(&user_space, copied_message, va,
+                                       sizeof(user_message) - 1U));
     assert(!edos_paging_translate(&space, user_va, &translated, 0));
+    assert(edos_paging_unmap_4k(&user_space, user_va + 4096ULL, &unmapped));
+    assert(unmapped == 0xc000);
     assert(edos_paging_unmap_4k(&user_space, user_va, &unmapped));
     assert(unmapped == 0xb000);
     assert(edos_paging_unmap_4k(&space, va, &unmapped));
