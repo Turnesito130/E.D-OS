@@ -109,8 +109,9 @@ body{background:radial-gradient(ellipse at 12% 8%,#e9e5dc 0,transparent 38%),rad
 #welcome .write-line{font-family:"Segoe Print","Bradley Hand","Comic Sans MS",cursive;font-size:49px;font-style:italic;font-weight:400;fill:transparent;stroke:#ffffff;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:900;stroke-dashoffset:900;animation:letter-write 2.4s ease forwards}
 #welcome .line-two{font-size:52px;stroke-dasharray:600;stroke-dashoffset:600;animation-name:letter-write-short;animation-delay:.75s}
 @keyframes letter-write{0%{stroke-dashoffset:900;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#ffffff}}
-@keyframes letter-write-short{0%{stroke-dashoffset:600;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#34443a}}
+@keyframes letter-write-short{0%{stroke-dashoffset:600;fill:transparent}78%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#ffffff}}
 #screen:has(#welcome.active){background:linear-gradient(145deg,#17275c,#273c82 48%,#40235f)}
+#screen:has(#welcome.active) .status,#screen:has(#welcome.active) #island{pointer-events:none}
 #phone,#screen,#welcome{touch-action:none}
 </style></head>
 <body><main class="stage"><aside class="intro"><h1>Eden <span style="font-weight:400;color:#9b927f">/</span> G-Phone</h1><p>Una experiencia móvil serena, cuidada hasta el último detalle.</p><p class="tiny">Prototipo interactivo. Las funciones de red, cuentas, llamadas y transferencia siguen siendo demostraciones visuales.</p><span class="pill">EDEN · MOBILE EXPERIENCE</span></aside>
@@ -171,22 +172,27 @@ $('#clearAll').onclick=()=>{openApps=[];$('#taskCards').innerHTML='';$('#clearAl
 function showSwitcher(){show('switcher')}
 function handleGesture(dx,dy,startY){if(dy < -35 && Math.abs(dy)>Math.abs(dx)*1.15){if(current==='welcome'){show('wifi');return}if(current==='wifi'&&wifiAccepted){show('location');return}if(current==='switcher'){$('#clearAll').classList.add('show');return}if(!['location','language','account','accountPassword','transfer','personalize','accessibility','privacy','security','deviceName','tutorial'].includes(current))showSwitcher()}else if(dy>65){if(current==='switcher')$('#clearAll').classList.add('show');else if(startY<80)expandIsland('Centro de actividades')}else if(Math.abs(dx)>55&&current==='camera'){setMode(modeIndex+(dx<0?1:-1))}}
 let pointerStart=null;
-const phone=$('#phone'), screenEl=$('#screen');
+const phone=$('#phone'),screenEl=$('#screen'),welcome=$('#welcome');
 phone.style.touchAction='none';screenEl.style.touchAction='none';
-function beginWelcomeGesture(x,y,id){if(current!=='welcome')return;pointerStart={x,y,sy:y,id};}
-function finishWelcomeGesture(x,y,id){
+function finishGesture(x,y,id){
  if(!pointerStart||pointerStart.id!==id)return;
  const p=pointerStart;pointerStart=null;
- const dy=y-p.y,dx=x-p.x;
- if(current==='welcome'&&dy < -28&&Math.abs(dy)>Math.abs(dx)*.8)show('wifi');
- else handleGesture(dx,dy,p.sy);
+ const dx=x-p.x,dy=y-p.y;
+ if(current==='welcome'&&dy < -24&&Math.abs(dy)>Math.abs(dx)*.65){show('wifi');return}
+ handleGesture(dx,dy,p.y);
 }
-window.addEventListener('pointerdown',e=>{if(phone.contains(e.target))beginWelcomeGesture(e.clientX,e.clientY,e.pointerId)},{capture:true,passive:true});
-window.addEventListener('pointerup',e=>finishWelcomeGesture(e.clientX,e.clientY,e.pointerId),{capture:true,passive:true});
-window.addEventListener('pointercancel',()=>{pointerStart=null},{capture:true,passive:true});
-/* Respaldo táctil para navegadores móviles que no entreguen Pointer Events correctamente. */
-window.addEventListener('touchstart',e=>{if(current!=='welcome'||!phone.contains(e.target)||!e.touches.length)return;const t=e.touches[0];beginWelcomeGesture(t.clientX,t.clientY,'touch')},{capture:true,passive:true});
-window.addEventListener('touchend',e=>{if(current!=='welcome'||!pointerStart||pointerStart.id!=='touch'||!e.changedTouches.length)return;const t=e.changedTouches[0];finishWelcomeGesture(t.clientX,t.clientY,'touch')},{capture:true,passive:true});
+phone.addEventListener('pointerdown',e=>{
+ pointerStart={x:e.clientX,y:e.clientY,id:e.pointerId};
+ try{phone.setPointerCapture(e.pointerId)}catch(_){}
+});
+phone.addEventListener('pointerup',e=>finishGesture(e.clientX,e.clientY,e.pointerId));
+phone.addEventListener('pointercancel',()=>{pointerStart=null});
+/* Compatibilidad para navegadores antiguos sin Pointer Events. */
+if(!('PointerEvent' in window)){
+ phone.addEventListener('touchstart',e=>{if(!e.touches.length)return;const t=e.touches[0];pointerStart={x:t.clientX,y:t.clientY,id:'touch'}},{passive:true});
+ phone.addEventListener('touchend',e=>{if(!e.changedTouches.length)return;const t=e.changedTouches[0];finishGesture(t.clientX,t.clientY,'touch')},{passive:true});
+}
+welcome.addEventListener('click',()=>{if(current==='welcome')show('wifi')});
 const modes=['Cine','Foto','Vídeo','Retrato','Panorámica','Lenta'];function setMode(n){modeIndex=(n+modes.length)%modes.length;const track=$('#modeTrack');track.innerHTML='';[-2,-1,0,1,2].forEach(offset=>{const ix=(modeIndex+offset+modes.length)%modes.length;const el=document.createElement('span');el.className='mode '+(offset===0?'center':offset===-1?'left':offset===1?'right':offset===-2?'far':'far-right');el.textContent=modes[ix];track.appendChild(el)})}
 $('#modeShell').addEventListener('touchstart',e=>{window.modeTouchX=e.touches[0].clientX},{passive:true});$('#modeShell').addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-window.modeTouchX;if(Math.abs(dx)>20)setMode(modeIndex+(dx<0?1:-1))},{passive:true});
 $('#modeShell').addEventListener('wheel',e=>{setMode(modeIndex+(e.deltaY>0?1:-1))},{passive:true});
