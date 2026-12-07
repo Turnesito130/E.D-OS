@@ -104,8 +104,11 @@ static ed_u64 *ensure_child(edos_paging_space_t *space, ed_u64 *parent,
     ed_u64 entry = parent[index];
     if (entry & EDOS_PAGE_PRESENT) {
         if (entry & PAGE_HUGE) return (ed_u64 *)0;
+        ed_u64 *child = table_pointer(space, entry);
+        if (!child) return (ed_u64 *)0;
+        /* Do not widen ancestor permissions until the child table is validated. */
         if (user) parent[index] |= EDOS_PAGE_USER;
-        return table_pointer(space, parent[index]);
+        return child;
     }
     ed_u64 physical = space->alloc_page(space->opaque);
     if (physical == EDOS_PAGING_INVALID || (physical & (PAGE_SIZE - 1ULL)) ||
