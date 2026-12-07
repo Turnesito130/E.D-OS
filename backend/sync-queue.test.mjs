@@ -57,3 +57,10 @@ test("sync queue does not confuse a same-payload edit with an older timestamp/ve
   assert.equal(queue.preferences.expectedVersion, 5);
   assert.equal(queue.preferences.updatedAt, 200);
 });
+
+test("sync queue and cache enforce a byte budget before writing localStorage", () => {
+  const queueApi = loadQueue();
+  const oversized = { data: "x".repeat(queueApi.MAX_LOCAL_STORE_BYTES) };
+  assert.equal(queueApi.writeCache(oversized), false);
+  assert.equal(queueApi.write(oversized), false);
+});
