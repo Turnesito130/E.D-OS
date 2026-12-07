@@ -365,6 +365,30 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   assert.equal(revokedDevice.data.revokedSessions, 1);
   assert.equal((await request("/v1/account/me", { token })).status, 401);
   assert.equal((await request("/v1/devices", { token: secondToken })).data.devices.length, 1);
+
+  // Session inventory identifies linked devices and "revoke others" preserves
+  // only the session that explicitly requested the operation.
+  const extraLogin = await request("/v1/auth/login", {
+    method: "POST", body: { email, password }
+  });
+  assert.equal(extraLogin.status, 200);
+  const sessionsBeforeRevoke = await request("/v1/security/sessions", { token: secondToken });
+  assert.equal(sessionsBeforeRevoke.status, 200);
+  assert.ok(sessionsBeforeRevoke.data.sessions.some(session =>
+    session.current && session.device_name === "Nuevo móvil"
+  ));
+  assert.ok(sessionsBeforeRevoke.data.sessions.some(session => !session.current));
+  const revokeOthers = await request("/v1/security/sessions/revoke-others", {
+    method: "POST", token: secondToken
+  });
+  assert.equal(revokeOthers.status, 200);
+  assert.equal(revokeOthers.data.revokedSessions, 1);
+  assert.equal((await request("/v1/account/me", { token: secondToken })).status, 200);
+  assert.equal((await request("/v1/account/me", { token: extraLogin.data.session.token })).status, 401);
+  const sessionsAfterRevoke = await request("/v1/security/sessions", { token: secondToken });
+  assert.equal(sessionsAfterRevoke.data.sessions.length, 1);
+  assert.equal(sessionsAfterRevoke.data.sessions[0].current, true);
+
   assert.equal((await request("/v1/auth/logout", { method: "POST", token: secondToken })).status, 200);
   assert.equal((await request("/v1/account/me", { token: secondToken })).status, 401);
 });
