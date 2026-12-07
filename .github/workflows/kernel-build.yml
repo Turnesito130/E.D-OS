@@ -34,6 +34,14 @@ jobs:
         run: |
           gcc -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/include kernel/src/pci.c kernel/tests/pci_test.c -o /tmp/ed-os-pci-test
           /tmp/ed-os-pci-test
+      - name: Unit-test Ethernet, ARP, IPv4 and UDP parsing
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/include kernel/src/net.c kernel/tests/net_test.c -o /tmp/ed-os-net-test
+          /tmp/ed-os-net-test
+      - name: Unit-test Bluetooth HCI packet framing
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/include kernel/src/bluetooth.c kernel/tests/bluetooth_test.c -o /tmp/ed-os-bluetooth-test
+          /tmp/ed-os-bluetooth-test
       - name: Unit-test x86-64 page tables
         run: |
           gcc -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/include kernel/src/paging.c kernel/tests/paging_test.c -o /tmp/ed-os-paging-test
