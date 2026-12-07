@@ -101,7 +101,7 @@
   }
   function close(name) {
     const win = windows.get(name);
-    if (win) { win.remove(); windows.delete(name); syncNativeGoogleSurface(); }
+    if (win) { win._edenGoogleResizeObserver?.disconnect(); win.remove(); windows.delete(name); syncNativeGoogleSurface(); }
   }
   function makeDraggable(win, bar) {
     let drag = null;
@@ -306,7 +306,13 @@
     layer.append(win); windows.set(name, win);
     restoreGeometry(win, name);
     document.dispatchEvent(new CustomEvent('ed-os:window-opened', { detail: { name, element: win } }));
-    if (name === 'Google') bindGoogle(win);
+    if (name === 'Google') {
+      bindGoogle(win);
+      if (typeof ResizeObserver !== 'undefined') {
+        win._edenGoogleResizeObserver = new ResizeObserver(syncNativeGoogleSurface);
+        win._edenGoogleResizeObserver.observe(win);
+      }
+    }
     if (name === 'Navegador') bindBrowser(win);
     makeDraggable(win, win.querySelector('.window-head'));
     win.addEventListener('pointerdown', () => focus(win));
