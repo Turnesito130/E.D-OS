@@ -99,6 +99,8 @@ int main(void) {
     assert(run_scheduler.tasks[0].state == EDOS_TASK_RUNNING);
     assert(run_scheduler.tasks[1].state == EDOS_TASK_READY);
     assert(edos_scheduler_validate(&run_scheduler));
+    /* Cooperative-only tasks cannot request the timer-deferred exit path. */
+    assert(!edos_task_request_exit(&run_scheduler, run_a));
     /* Verify that timer IRQ frames rotate through interrupt-ready tasks. */
     static unsigned char irq_stack_a[4096] __attribute__((aligned(16)));
     static unsigned char irq_stack_b[4096] __attribute__((aligned(16)));
