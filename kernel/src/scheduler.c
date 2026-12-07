@@ -134,6 +134,7 @@ edos_task_t *edos_scheduler_schedule(edos_scheduler_t *s) {
     s->current_id = 0;
     edos_task_t *next = edos_scheduler_pick(s);
     if (!next) return (edos_task_t *)0;
+    if (current->state == EDOS_TASK_EXITED) current->exit_requested = 0;
     next->state = EDOS_TASK_RUNNING;
     s->current_id = next->id;
     return next;
@@ -224,7 +225,6 @@ void *edos_scheduler_timer_switch(void *interrupt_frame) {
     current->interrupt_frame = interrupt_frame;
     if (current->exit_requested) {
         current->state = EDOS_TASK_EXITED;
-        current->exit_requested = 0;
     } else {
         current->state = EDOS_TASK_READY;
     }
