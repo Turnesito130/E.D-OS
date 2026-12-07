@@ -179,3 +179,8 @@ La descarga ahora admite paginación por cursor para cuentas con más de una pá
 - Las decisiones permitidas y denegadas se añaden al registro de seguridad. El secreto nunca se almacena en claro.
 - **Límite:** esto aplica control en la API de autorización, pero aún no intercepta directamente syscalls, drivers ni APIs del navegador. El programa consumidor debe solicitar autorización al backend antes de acceder al recurso; la integración con el kernel/controladores queda pendiente.
 - Migración: ejecutar `psql "$DATABASE_URL" -f schema.sql` en la base existente.
+
+
+## Seguridad de códigos de emparejamiento
+
+Las solicitudes de emparejamiento admiten como máximo cinco códigos de aprobación incorrectos. Al alcanzar el límite, la solicitud queda rechazada y debe crearse otra. Para bases ya existentes, ejecutar la migración `migrations/002_pairing_attempt_limits.sql` antes de desplegar esta versión.
