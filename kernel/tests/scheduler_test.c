@@ -50,15 +50,40 @@ int main(void) {
     assert(edos_scheduler_validate(&s));
     current = edos_scheduler_schedule(&s);
     assert(current && current->id == b);
-    assert(edos_task_set_state(&s, b, EDOS_TASK_EXITED));
-    assert(edos_scheduler_validate(&s));
-    assert(edos_task_create(&s, task_a, 0) != 0);
-    assert(edos_scheduler_validate(&s));
+    /* A running task cannot be marked EXITED or BLOCKED without a real switch. */
+    assert(!edos_task_set_state(&s, b, EDOS_TASK_EXITED));
+    assert(!edos_task_set_state(&s, b, EDOS_TASK_BLOCKED));
+    ed_u64 c = edos_task_create(&s, task_a, 0);
+    assert(c && c != a && c != b);
+    edos_task_t *next = edos_scheduler_schedule(&s);
+    assert(next && next->id == c && next->state == EDOS_TASK_RUNNING);
+    assert(edos_task_set_state(&s, b, EDOS_TASK_BLOCKED));
     assert(edos_task_set_state(&s, a, EDOS_TASK_EXITED));
-    edos_task_t *reused = edos_scheduler_schedule(&s);
-    assert(reused && reused->state == EDOS_TASK_RUNNING);
-    assert(edos_task_set_state(&s, reused->id, EDOS_TASK_EXITED));
-    assert(edos_scheduler_schedule(&s) == 0);
+    assert(!edos_task_set_state(&s, c, EDOS_TASK_EXITED));
+    assert(!edos_task_set_state(&s, c, EDOS_TASK_BLOCKED));
+    ed_u64 d = edos_task_create(&s, task_b, 0);
+    assert(d);
+    next = edos_scheduler_schedule(&s);
+    assert(next && next->id == d && next->state == EDOS_TASK_RUNNING);
+    assert(edos_task_set_state(&s, c, EDOS_TASK_BLOCKED));
+    assert(edos_task_set_state(&s, b, EDOS_TASK_EXITED));
+    ed_u64 e = edos_task_create(&s, task_a, 0);
+    assert(e);
+    next = edos_scheduler_schedule(&s);
+    assert(next && next->id == e && next->state == EDOS_TASK_RUNNING);
+    assert(edos_task_set_state(&s, d, EDOS_TASK_EXITED));
+    assert(edos_task_set_state(&s, c, EDOS_TASK_EXITED));
+    assert(edos_scheduler_validate(&s));
+    assert(!edos_task_reap(&s, 9999));
+    assert(edos_task_reap(&s, b));
+    assert(edos_task_reap(&s, a));
+    assert(edos_task_reap(&s, c));
+    assert(edos_task_reap(&s, d));
+    assert(!edos_task_reap(&s, c));
+    assert(edos_scheduler_validate(&s));
+    ed_u64 reused_id = edos_task_create(&s, task_b, 0);
+    assert(reused_id && reused_id != a && reused_id != b && reused_id != c);
+    assert(s.tasks[0].id == reused_id && s.tasks[0].state == EDOS_TASK_READY);
     assert(edos_scheduler_validate(&s));
 
     edos_scheduler_init(&run_scheduler);
@@ -74,6 +99,8 @@ int main(void) {
     assert(run_scheduler.tasks[0].state == EDOS_TASK_RUNNING);
     assert(run_scheduler.tasks[1].state == EDOS_TASK_READY);
     assert(edos_scheduler_validate(&run_scheduler));
+    /* Cooperative-only tasks cannot request the timer-deferred exit path. */
+    assert(!edos_task_request_exit(&run_scheduler, run_a));
     /* Verify that timer IRQ frames rotate through interrupt-ready tasks. */
     static unsigned char irq_stack_a[4096] __attribute__((aligned(16)));
     static unsigned char irq_stack_b[4096] __attribute__((aligned(16)));
@@ -113,7 +140,45 @@ int main(void) {
     assert(preempt.tasks[2].interrupt_frame == saved_frame_c);
     assert(preempt.current_id == pa);
     assert(preempt.preemptive_switches == 3U);
+    /* A task becomes reapable only after an interrupt switches away from it. */
+    assert(edos_task_request_exit(&preempt, pa));
+    assert(!edos_task_request_exit(&preempt, pa));
+    assert(edos_scheduler_timer_switch(saved_frame_a) == saved_frame_b);
+    assert(preempt.tasks[0].state == EDOS_TASK_EXITED);
+    assert(preempt.current_id == pb);
+    assert(edos_task_reap(&preempt, pa));
+    assert(!edos_task_reap(&preempt, pa));
     assert(edos_scheduler_validate(&preempt));
+
+    /* With no peer task, an exit request must remain current and unreapable. */
+    static unsigned char solo_stack[4096] __attribute__((aligned(16)));
+    static unsigned char peer_stack[4096] __attribute__((aligned(16)));
+    static ed_u64 solo_frame[22], peer_frame[22];
+    edos_scheduler_t solo;
+    edos_scheduler_init(&solo);
+    ed_u64 solo_id = edos_task_create(&solo, task_a, solo_stack);
+    assert(solo_id);
+    void *solo_initial = edos_task_prepare_interrupt_context(
+        &solo, solo_id, solo_stack, sizeof(solo_stack), task_returned);
+    assert(solo_initial);
+    assert(edos_scheduler_start_interrupt(&solo, solo_id) == solo_initial);
+    assert(edos_task_request_exit(&solo, solo_id));
+    assert(edos_scheduler_timer_switch(solo_frame) == solo_frame);
+    assert(solo.current_id == solo_id);
+    assert(solo.tasks[0].state == EDOS_TASK_RUNNING);
+    assert(solo.tasks[0].exit_requested == 1);
+    assert(!edos_task_reap(&solo, solo_id));
+    ed_u64 peer_id = edos_task_create(&solo, task_b, peer_stack);
+    assert(peer_id);
+    void *peer_initial = edos_task_prepare_interrupt_context(
+        &solo, peer_id, peer_stack, sizeof(peer_stack), task_returned);
+    assert(peer_initial);
+    assert(edos_scheduler_timer_switch(solo_frame) == peer_initial);
+    assert(solo.tasks[0].state == EDOS_TASK_EXITED);
+    assert(solo.tasks[0].exit_requested == 0);
+    assert(solo.current_id == peer_id);
+    assert(edos_task_reap(&solo, solo_id));
+    assert(edos_scheduler_validate(&solo));
 
     puts("SCHEDULER_TESTS_OK");
     return 0;
