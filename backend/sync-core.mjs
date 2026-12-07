@@ -1,14 +1,12 @@
 const MAX_CURSOR_LENGTH = 1024;
 const ITEM_KEY_PATTERN = /^[a-zA-Z0-9._-]{1,100}$/;
-const TIMESTAMP_PATTERN = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$/;
+const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 export function encodeSyncCursor(item) {
   if (!item || typeof item.item_key !== "string" || !ITEM_KEY_PATTERN.test(item.item_key)) {
     throw new TypeError("Elemento de sincronización no válido.");
   }
-  const timestamp = item.updated_at instanceof Date
-    ? item.updated_at.toISOString().replace(/\\.\\d{3}Z$/, ".000000Z")
-    : item.updated_at;
+  const timestamp = item.updated_at;
   if (typeof timestamp !== "string" || !TIMESTAMP_PATTERN.test(timestamp) ||
       !Number.isFinite(Date.parse(timestamp))) {
     throw new TypeError("Fecha de sincronización no válida.");
