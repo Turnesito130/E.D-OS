@@ -74,11 +74,11 @@ int main(void) {
     assert(edos_task_set_state(&s, d, EDOS_TASK_EXITED));
     assert(edos_task_set_state(&s, c, EDOS_TASK_EXITED));
     assert(edos_scheduler_validate(&s));
-    assert(edos_scheduler_validate(&s));
     assert(!edos_task_reap(&s, 9999));
     assert(edos_task_reap(&s, b));
     assert(edos_task_reap(&s, a));
     assert(edos_task_reap(&s, c));
+    assert(edos_task_reap(&s, d));
     assert(!edos_task_reap(&s, c));
     assert(edos_scheduler_validate(&s));
     ed_u64 reused_id = edos_task_create(&s, task_b, 0);
@@ -147,6 +147,36 @@ int main(void) {
     assert(edos_task_reap(&preempt, pa));
     assert(!edos_task_reap(&preempt, pa));
     assert(edos_scheduler_validate(&preempt));
+
+    /* With no peer task, an exit request must remain current and unreapable. */
+    static unsigned char solo_stack[4096] __attribute__((aligned(16)));
+    static unsigned char peer_stack[4096] __attribute__((aligned(16)));
+    static ed_u64 solo_frame[22], peer_frame[22];
+    edos_scheduler_t solo;
+    edos_scheduler_init(&solo);
+    ed_u64 solo_id = edos_task_create(&solo, task_a, solo_stack);
+    assert(solo_id);
+    void *solo_initial = edos_task_prepare_interrupt_context(
+        &solo, solo_id, solo_stack, sizeof(solo_stack), task_returned);
+    assert(solo_initial);
+    assert(edos_scheduler_start_interrupt(&solo, solo_id) == solo_initial);
+    assert(edos_task_request_exit(&solo, solo_id));
+    assert(edos_scheduler_timer_switch(solo_frame) == solo_frame);
+    assert(solo.current_id == solo_id);
+    assert(solo.tasks[0].state == EDOS_TASK_RUNNING);
+    assert(solo.tasks[0].exit_requested == 1);
+    assert(!edos_task_reap(&solo, solo_id));
+    ed_u64 peer_id = edos_task_create(&solo, task_b, peer_stack);
+    assert(peer_id);
+    void *peer_initial = edos_task_prepare_interrupt_context(
+        &solo, peer_id, peer_stack, sizeof(peer_stack), task_returned);
+    assert(peer_initial);
+    assert(edos_scheduler_timer_switch(solo_frame) == peer_initial);
+    assert(solo.tasks[0].state == EDOS_TASK_EXITED);
+    assert(solo.tasks[0].exit_requested == 0);
+    assert(solo.current_id == peer_id);
+    assert(edos_task_reap(&solo, solo_id));
+    assert(edos_scheduler_validate(&solo));
 
     puts("SCHEDULER_TESTS_OK");
     return 0;
