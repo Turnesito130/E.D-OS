@@ -166,6 +166,25 @@ test("API integration: accounts, device pairing, sync isolation and revocation",
   });
   assert.equal(badCode.status, 404);
 
+  const lockedPairing = await request("/v1/pairing/requests", {
+    method: "POST",
+    body: { deviceName: "Intento bloqueado", deviceType: "tablet", platform: "android" }
+  });
+  assert.equal(lockedPairing.status, 201);
+  for (let attempt = 2; attempt <= 5; attempt++) {
+    const wrong = String((Number(lockedPairing.data.pairingCode) + attempt) % 100_000_000).padStart(8, "0");
+    const result = await request("/v1/pairing/approve", {
+      method: "POST", token,
+      body: { requestId: lockedPairing.data.requestId, pairingCode: wrong, approvedByDeviceId: firstDeviceId }
+    });
+    assert.equal(result.status, attempt === 5 ? 410 : 404);
+  }
+  const lockedClaim = await request("/v1/pairing/claim", {
+    method: "POST",
+    body: { requestId: lockedPairing.data.requestId, pollSecret: lockedPairing.data.pollSecret }
+  });
+  assert.equal(lockedClaim.status, 410);
+
   const approved = await request("/v1/pairing/approve", {
     method: "POST", token,
     body: { requestId: pairing.data.requestId, pairingCode: pairing.data.pairingCode, approvedByDeviceId: firstDeviceId }
