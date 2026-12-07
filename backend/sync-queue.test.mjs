@@ -24,7 +24,7 @@ test("sync queue removes the exact change acknowledged by the server", () => {
   const queueApi = loadQueue();
   const queue = Object.create(null);
   const original = { theme: "light" };
-  assert.equal(queueApi.enqueue(queue, "preferences", original, 4, 100), true);
+  assert.equal(queueApi.enqueue(queue, "preferences", original, 4, 100).ok, true);
   const sent = { ...queue.preferences };
   assert.equal(queueApi.removeIfUnchanged(queue, "preferences", sent), true);
   assert.equal(Object.hasOwn(queue, "preferences"), false);
@@ -33,11 +33,11 @@ test("sync queue removes the exact change acknowledged by the server", () => {
 test("sync queue preserves a newer edit made while an older request is in flight", () => {
   const queueApi = loadQueue();
   const queue = Object.create(null);
-  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 4, 100), true);
+  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 4, 100).ok, true);
   const inFlight = { ...queue.preferences };
 
   // Simulate the user editing the same key before the old HTTP request returns.
-  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "dark" }, 4, 200), true);
+  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "dark" }, 4, 200).ok, true);
   assert.equal(queueApi.removeIfUnchanged(queue, "preferences", inFlight), false);
   assert.deepEqual(JSON.parse(JSON.stringify(queue.preferences)), {
     payload: { theme: "dark" },
@@ -52,7 +52,7 @@ test("sync queue does not confuse a same-payload edit with an older timestamp/ve
   const queue = Object.create(null);
   assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 4, 100), true);
   const inFlight = { ...queue.preferences };
-  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 5, 200), true);
+  assert.equal(queueApi.enqueue(queue, "preferences", { theme: "light" }, 5, 200).ok, true);
   assert.equal(queueApi.removeIfUnchanged(queue, "preferences", inFlight), false);
   assert.equal(queue.preferences.expectedVersion, 5);
   assert.equal(queue.preferences.updatedAt, 200);
