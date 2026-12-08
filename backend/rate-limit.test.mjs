@@ -29,3 +29,15 @@ test("rate limiter rejects invalid keys and configuration", () => {
   assert.throws(() => createRateLimiter({ limit: 0 }), TypeError);
   assert.throws(() => createRateLimiter({ maxEntries: -1 }), TypeError);
 });
+
+
+test("rate limiter keeps independent buckets for privacy-preserving account digests", () => {
+  const limiter = createRateLimiter({ limit: 2, windowMs: 900_000, maxEntries: 10 });
+  const accountA = "sha256:account-a";
+  const accountB = "sha256:account-b";
+  assert.equal(limiter.consume(accountA, 100).allowed, true);
+  assert.equal(limiter.consume(accountB, 100).allowed, true);
+  assert.equal(limiter.consume(accountA, 200).allowed, true);
+  assert.equal(limiter.consume(accountA, 300).reason, "rate_limited");
+  assert.equal(limiter.consume(accountB, 300).allowed, true);
+});

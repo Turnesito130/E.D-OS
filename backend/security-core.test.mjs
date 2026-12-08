@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
+import { hashPassword, verifyPassword, verifyLoginPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { APP_CAPABILITIES, validAppId, normalizePermissionGrant } from "./security-permissions.mjs";
 
 test("password hashes use unique random salts and verify correctly", async () => {
@@ -56,4 +56,14 @@ test("password helpers enforce input bounds before running scrypt", async () => 
   assert.equal(await verifyPassword(null, "scrypt:bad:bad"), false);
   assert.equal(await verifyPassword("x".repeat(201), "scrypt:bad:bad"), false);
   assert.equal(await verifyPassword("valid long password", null), false);
+});
+
+
+
+test("login verification performs a dummy password check for missing or malformed hashes", async () => {
+  assert.equal(await verifyLoginPassword("some long password", null), false);
+  assert.equal(await verifyLoginPassword("some long password", "malformed"), false);
+  const hash = await hashPassword("a valid long password for Eden");
+  assert.equal(await verifyLoginPassword("wrong long password", hash), false);
+  assert.equal(await verifyLoginPassword("a valid long password for Eden", hash), true);
 });
