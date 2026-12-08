@@ -26,6 +26,9 @@ const rateLimiter = createRateLimiter({ limit: 20, windowMs: 60_000, maxEntries:
 // Additional protection for password registration/login attempts. This in-memory
 // limiter is per process; production deployments need a shared store across instances.
 const authRateLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60_000, maxEntries: 5_000 });
+// A second independent bucket slows repeated password guesses against one account,
+// even when an attacker rotates source IPs. The key is a SHA-256 digest, not the email.
+const authAccountRateLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60_000, maxEntries: 10_000 });
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean));
 const CLOUD_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const CLOUD_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
@@ -90,8 +93,8 @@ function readJson(req) {
   });
 }
 
-function rateLimit(req, res, limiter = rateLimiter) {
-  const result = limiter.consume(req.socket.remoteAddress || "unknown");
+function rateLimit(req, res, limiter = rateLimiter, key = req.socket.remoteAddress || "unknown") {
+  const result = limiter.consume(key);
   if (result.allowed) return true;
   if (result.reason === "capacity") {
     send(res, 503, { error: "Protección temporalmente saturada. Inténtalo de nuevo más tarde." });
@@ -412,6 +415,8 @@ const server = createServer(async (req, res) => {
       if (!validEmail(email) || typeof password !== "string" || password.length < 12 || password.length > 200) {
         return send(res, 400, { error: "Introduce un correo válido y una contraseña de entre 12 y 200 caracteres." });
       }
+      const accountRateKey = createHash("sha256").update(email).digest("hex");
+      if (!rateLimit(req, res, authAccountRateLimiter, accountRateKey)) return;
 
       const client = await pool.connect();
       try {
