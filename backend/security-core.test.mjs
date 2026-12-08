@@ -57,3 +57,14 @@ test("password helpers enforce input bounds before running scrypt", async () => 
   assert.equal(await verifyPassword("x".repeat(201), "scrypt:bad:bad"), false);
   assert.equal(await verifyPassword("valid long password", null), false);
 });
+
+
+import { verifyLoginPassword } from "./security-core.mjs";
+
+test("login verification performs a dummy password check for missing or malformed hashes", async () => {
+  assert.equal(await verifyLoginPassword("some long password", null), false);
+  assert.equal(await verifyLoginPassword("some long password", "malformed"), false);
+  const hash = await hashPassword("a valid long password for Eden");
+  assert.equal(await verifyLoginPassword("wrong long password", hash), false);
+  assert.equal(await verifyLoginPassword("a valid long password for Eden", hash), true);
+});
