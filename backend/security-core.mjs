@@ -31,3 +31,23 @@ export async function verifyPassword(password, stored) {
   const expected = Buffer.from(expectedHex, "hex");
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+
+
+/*
+ * A fixed dummy hash lets login perform the same expensive scrypt verification
+ * when an email is unknown or its stored hash is malformed. This reduces the
+ * timing signal that could otherwise help enumerate registered accounts.
+ * It is not a usable account credential and is never returned or persisted.
+ */
+const DUMMY_LOGIN_HASH = await hashPassword(
+  "eden-dummy-login-password-not-a-user-secret",
+  "00000000000000000000000000000000"
+);
+
+export async function verifyLoginPassword(password, storedHash) {
+  const hasValidStoredHash = typeof storedHash === "string" &&
+    /^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/i.test(storedHash);
+  const candidateHash = hasValidStoredHash ? storedHash : DUMMY_LOGIN_HASH;
+  const matches = await verifyPassword(password, candidateHash);
+  return hasValidStoredHash && matches;
+}
