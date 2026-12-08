@@ -19,7 +19,7 @@ Este servicio es el primer backend ejecutable de E.D. ID y del inventario de dis
 
 - Verificación de correo, recuperación de contraseña ni passkeys.
 - E.D. Cloud experimental: metadatos en PostgreSQL y bytes en almacenamiento S3-compatible mediante URLs firmadas. Requiere configurar el proveedor; no está desplegado ni auditado.
-- Rate limiting distribuido, MFA, auditoría completa ni recuperación segura de claves.
+- Rate limiting distribuido (los límites actuales son locales a cada proceso), MFA, auditoría completa ni recuperación segura de claves.
 - Despliegue, dominio, certificados TLS, copias de seguridad o monitorización.
 
 **No usar con cuentas ni datos personales reales.** Es una base de desarrollo, no un servicio de producción auditado.
