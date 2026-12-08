@@ -6,6 +6,7 @@ Este servicio es el primer backend ejecutable de E.D. ID y del inventario de dis
 
 - Registro de cuenta con correo y contraseña.
 - Hash de contraseña con scrypt y sal aleatoria.
+- Verificación de inicio de sesión de coste criptográfico comparable para correos inexistentes y hashes malformados, reduciendo señales temporales de enumeración de cuentas.
 - Inicio de sesión con token aleatorio opaco; en PostgreSQL solo se guarda su SHA-256.
 - Sesiones con caducidad de 12 horas y cierre de sesión revocable.
 - Gestión de seguridad de cuenta: listado y revocación de sesiones propias, cambio de contraseña y revocación de las demás sesiones.
