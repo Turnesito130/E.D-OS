@@ -4,7 +4,7 @@ import pg from "pg";
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { cleanupAbandonedUploads } from "./cloud-maintenance.mjs";
-import { hashPassword, verifyPassword, tokenDigest, validEmail } from "./security-core.mjs";
+import { hashPassword, verifyPassword, verifyLoginPassword, tokenDigest, validEmail } from "./security-core.mjs";
 import { createRateLimiter } from "./rate-limit.mjs";
 import { sha256, randomOpaque, createPkcePair, buildGoogleAuthorizationUrl, exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from "./google-oidc.mjs";
 
@@ -430,7 +430,8 @@ const server = createServer(async (req, res) => {
             [email]
           );
           account = result.rows[0];
-          if (!account || account.status !== "active" || !(await verifyPassword(password, account.password_hash))) {
+          const passwordMatches = await verifyLoginPassword(password, account?.password_hash);
+          if (!account || account.status !== "active" || !passwordMatches) {
             return send(res, 401, { error: "Correo o contraseña incorrectos." });
           }
         }
