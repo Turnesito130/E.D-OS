@@ -84,7 +84,12 @@
     "primary-channel ATA PIO block driver with IDENTIFY, bounded polling, LBA28 sector reads and writes",
     "QEMU IDE test disk validates ATA PIO sector read/write and EDFS plus VFS file persistence across remount",
     "preemptive scheduler QEMU BIOS and UEFI smoke tests verify two worker tasks receive CPU time and scheduler invariants",
-    "QEMU QMP injects a key event and the kernel receives and decodes the character through PS/2 IRQ1"
+    "QEMU QMP injects a key event and the kernel receives and decodes the character through PS/2 IRQ1",
+    "Ethernet II frame parser with bounded length validation",
+    "ARP Ethernet/IPv4 parser with hardware, protocol and operation validation",
+    "IPv4 header parser with checksum and fragment rejection until reassembly exists",
+    "UDP datagram parser with bounded length validation",
+    "Bluetooth HCI command builder and event/ACL packet parsers with strict framing validation"
   ],
   "verified": [
     "Local Clang/LLD build produced a statically linked ELF64 x86-64 executable with entry point 0xffffffff80000000.",
@@ -101,7 +106,12 @@
     "physical SATA/AHCI/NVMe storage drivers and persistent filesystem backend",
     "page-fault recovery, lazy allocation and copy-on-write",
     "ring 3 transition and safe return to ring 0",
-    "nonvolatile SATA/AHCI/NVMe backend, crash-safe journaling, nested directories and file permissions"
+    "nonvolatile SATA/AHCI/NVMe backend, crash-safe journaling, nested directories and file permissions",
+    "Ethernet NIC driver (e1000/virtio-net), DMA descriptor rings and packet RX/TX",
+    "IPv4 routing, ARP cache/replies, DHCP, DNS, TCP, sockets and HTTP",
+    "xHCI USB host controller, USB device enumeration and Bluetooth USB transport",
+    "Bluetooth HCI command queue, L2CAP, pairing/security manager and device profiles",
+    "real network and Bluetooth hardware interoperability"
   ],
   "linux_reference": {
     "repository": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
