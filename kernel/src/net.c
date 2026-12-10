@@ -107,3 +107,88 @@ int edos_net_parse_udp(const edos_net_ipv4_view_t *ip,
        requires the IPv4 pseudo-header and is deliberately left to the caller. */
     return 1;
 }
+
+int edos_net_parse_dhcp_reply(const edos_net_udp_view_t *udp,
+                              edos_net_dhcp_reply_t *reply) {
+    if (!udp || !reply || !udp->payload ||
+        udp->source_port != EDOS_NET_DHCP_SERVER_PORT ||
+        udp->destination_port != EDOS_NET_DHCP_CLIENT_PORT ||
+        udp->payload_length < 240U)
+        return 0;
+
+    const edos_net_u8 *bytes = udp->payload;
+    /* BOOTREPLY, Ethernet, six-byte hardware address and DHCP magic cookie. */
+    if (bytes[0] != 2U || bytes[1] != 1U || bytes[2] != 6U ||
+        edos_net_read_be32(bytes + 236U) != 0x63825363U)
+        return 0;
+
+    edos_net_dhcp_reply_t parsed = {0};
+    parsed.transaction_id = edos_net_read_be32(bytes + 4U);
+    parsed.offered_ipv4 = edos_net_read_be32(bytes + 16U);
+    copy_bytes(parsed.client_mac, bytes + 28U, 6U);
+
+    unsigned int offset = 240U;
+    unsigned int seen = 0U;
+    int found_end = 0;
+    while (offset < udp->payload_length) {
+        edos_net_u8 code = bytes[offset++];
+        if (code == 0U) continue; /* PAD */
+        if (code == 255U) {
+            found_end = 1;
+            break;
+        }
+        if (offset >= udp->payload_length) return 0;
+        edos_net_u8 option_length = bytes[offset++];
+        if ((unsigned int)option_length > (unsigned int)udp->payload_length - offset)
+            return 0;
+        const edos_net_u8 *value = bytes + offset;
+        unsigned int bit = 0U;
+        switch (code) {
+            case 53U: /* DHCP message type */
+                bit = 1U;
+                if (option_length != 1U ||
+                    (value[0] != 2U && value[0] != 5U && value[0] != 6U))
+                    return 0;
+                parsed.message_type = value[0];
+                break;
+            case 1U: /* subnet mask */
+                bit = 2U;
+                if (option_length != 4U) return 0;
+                parsed.subnet_mask = edos_net_read_be32(value);
+                parsed.has_subnet_mask = 1U;
+                break;
+            case 3U: /* router list */
+                bit = 4U;
+                if (option_length < 4U || (option_length % 4U) != 0U) return 0;
+                parsed.router_ipv4 = edos_net_read_be32(value);
+                parsed.has_router = 1U;
+                break;
+            case 6U: /* DNS server list */
+                bit = 8U;
+                if (option_length < 4U || (option_length % 4U) != 0U) return 0;
+                parsed.dns_ipv4 = edos_net_read_be32(value);
+                parsed.has_dns = 1U;
+                break;
+            case 51U: /* lease time */
+                bit = 16U;
+                if (option_length != 4U) return 0;
+                parsed.lease_seconds = edos_net_read_be32(value);
+                parsed.has_lease = 1U;
+                break;
+            case 54U: /* server identifier */
+                bit = 32U;
+                if (option_length != 4U) return 0;
+                parsed.server_ipv4 = edos_net_read_be32(value);
+                parsed.has_server = 1U;
+                break;
+            default:
+                break; /* Unknown options are safely skipped. */
+        }
+        if (bit && (seen & bit)) return 0; /* Ambiguous duplicate known option. */
+        seen |= bit;
+        offset += option_length;
+    }
+    if (!found_end || !(seen & 1U)) return 0;
+    *reply = parsed;
+    return 1;
+}
