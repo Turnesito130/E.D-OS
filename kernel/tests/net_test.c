@@ -50,6 +50,59 @@ int main(void) {
     sum = edos_net_checksum(ip, 20U);
     ip[10] = (edos_net_u8)(sum >> 8); ip[11] = (edos_net_u8)sum;
     assert(!edos_net_parse_ipv4(ip, sizeof(ip), &ipv4));
+
+    /* Valid DHCP OFFER with bounded options and a lease. */
+    edos_net_u8 dhcp_bytes[240U + 3U + 6U + 6U + 6U + 6U + 6U + 1U] = {0};
+    dhcp_bytes[0] = 2U; dhcp_bytes[1] = 1U; dhcp_bytes[2] = 6U;
+    dhcp_bytes[4] = 0x12U; dhcp_bytes[5] = 0x34U;
+    dhcp_bytes[16] = 192U; dhcp_bytes[17] = 168U;
+    dhcp_bytes[18] = 1U; dhcp_bytes[19] = 100U;
+    dhcp_bytes[28] = 0x02U; dhcp_bytes[33] = 0x55U;
+    dhcp_bytes[236] = 0x63U; dhcp_bytes[237] = 0x82U;
+    dhcp_bytes[238] = 0x53U; dhcp_bytes[239] = 0x63U;
+    unsigned int o = 240U;
+    dhcp_bytes[o++] = 53U; dhcp_bytes[o++] = 1U; dhcp_bytes[o++] = 2U;
+    dhcp_bytes[o++] = 1U; dhcp_bytes[o++] = 4U;
+    dhcp_bytes[o++] = 255U; dhcp_bytes[o++] = 255U;
+    dhcp_bytes[o++] = 255U; dhcp_bytes[o++] = 0U;
+    dhcp_bytes[o++] = 3U; dhcp_bytes[o++] = 4U;
+    dhcp_bytes[o++] = 192U; dhcp_bytes[o++] = 168U;
+    dhcp_bytes[o++] = 1U; dhcp_bytes[o++] = 1U;
+    dhcp_bytes[o++] = 6U; dhcp_bytes[o++] = 4U;
+    dhcp_bytes[o++] = 1U; dhcp_bytes[o++] = 1U;
+    dhcp_bytes[o++] = 1U; dhcp_bytes[o++] = 1U;
+    dhcp_bytes[o++] = 51U; dhcp_bytes[o++] = 4U;
+    dhcp_bytes[o++] = 0U; dhcp_bytes[o++] = 0U;
+    dhcp_bytes[o++] = 0x0eU; dhcp_bytes[o++] = 0x10U;
+    dhcp_bytes[o++] = 54U; dhcp_bytes[o++] = 4U;
+    dhcp_bytes[o++] = 192U; dhcp_bytes[o++] = 168U;
+    dhcp_bytes[o++] = 1U; dhcp_bytes[o++] = 1U;
+    dhcp_bytes[o++] = 255U;
+    edos_net_udp_view_t dhcp_udp = {
+        EDOS_NET_DHCP_SERVER_PORT, EDOS_NET_DHCP_CLIENT_PORT,
+        (edos_net_u16)(o - 240U + 8U), 0U, dhcp_bytes, (edos_net_u16)o
+    };
+    edos_net_dhcp_reply_t dhcp;
+    assert(edos_net_parse_dhcp_reply(&dhcp_udp, &dhcp));
+    assert(dhcp.message_type == 2U && dhcp.transaction_id == 0x1234U);
+    assert(dhcp.offered_ipv4 == 0xc0a80164U);
+    assert(dhcp.has_subnet_mask && dhcp.subnet_mask == 0xffffff00U);
+    assert(dhcp.has_router && dhcp.router_ipv4 == 0xc0a80101U);
+    assert(dhcp.has_dns && dhcp.dns_ipv4 == 0x01010101U);
+    assert(dhcp.has_lease && dhcp.lease_seconds == 3600U);
+    assert(dhcp.has_server && dhcp.server_ipv4 == 0xc0a80101U);
+    assert(dhcp.client_mac[0] == 2U && dhcp.client_mac[5] == 0x55U);
+
+    /* Reject truncated option data, missing END and wrong UDP direction. */
+    dhcp_udp.payload_length = (edos_net_u16)(o - 1U);
+    assert(!edos_net_parse_dhcp_reply(&dhcp_udp, &dhcp));
+    dhcp_udp.payload_length = 240U;
+    dhcp_bytes[240] = 53U; dhcp_bytes[241] = 8U;
+    dhcp_udp.payload_length = 242U;
+    assert(!edos_net_parse_dhcp_reply(&dhcp_udp, &dhcp));
+    dhcp_udp.destination_port = 67U;
+    assert(!edos_net_parse_dhcp_reply(&dhcp_udp, &dhcp));
+
     puts("NETWORK_PROTOCOL_TESTS_OK");
     return 0;
 }
